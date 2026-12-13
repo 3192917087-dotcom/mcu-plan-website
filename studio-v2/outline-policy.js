@@ -1,3 +1,4 @@
+import {templateMode} from './program-reader.js';
 import { normalizeReferenceSource } from './reference-text.js?v=20261018-3';
 // Reference outlines are writing instructions, including incomplete and OCR-derived headings.
 export const OUTLINE_POLICY_VERSION = 8;
@@ -17,6 +18,7 @@ export function pcbDesignPolicy(facts = {}, materials = {}) {
 }
 
 export function effectiveReferenceText(materials = {}) {
+  if (templateMode(materials.outlineReferenceText)) return '';
   const analysis=materials.outlineReferenceAnalysis;
   return analysis?.status==='ready' && analysis.inputText===String(materials.outlineReferenceText || '').trim()
     ? analysis.outlineText : String(materials.outlineReferenceText || '').trim();

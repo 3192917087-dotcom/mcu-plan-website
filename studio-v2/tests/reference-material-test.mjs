@@ -1,3 +1,4 @@
+import {templateMode} from '../program-reader.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
@@ -169,14 +170,14 @@ const facts={controller:'STM32F103C8T6',devices:[{id:'mcu',model:'STM32F103C8T6'
 {
   const source=await fs.readFile(new URL('../app.js',import.meta.url),'utf8');
   const extract=name=>{const start=source.search(new RegExp(`(?:async )?function ${name}\\(`));const tail=source.slice(start+1).search(/\n(?:async )?function /);return source.slice(start,start+1+tail);};
-  const ctx=vm.createContext({});vm.runInContext(extract('missingRequiredHeadings'),ctx);
+  const ctx=vm.createContext({templateMode,});vm.runInContext(extract('missingRequiredHeadings'),ctx);
   ctx.chapter=outline[2];ctx.content=outline[2].sections.filter(s=>!s.startsWith('3.4')).join('\n');
   assert.ok(vm.runInContext('missingRequiredHeadings(chapter,content)',ctx).includes('3.4 PCB电路板图设计'));
   ctx.content=outline[2].sections.join('\n').replace('3.1 模块选型','3.1 系统组成');
   assert.ok(vm.runInContext('missingRequiredHeadings(chapter,content)',ctx).includes('3.1 模块选型'));
   const materials={outlineReferenceText:reference};let calls=0;
   const elements=new Map();const $=id=>{if(!elements.has(id))elements.set(id,{value:''});return elements.get(id);};
-  const app=vm.createContext({project:{id:'p',paper:{materials}},$,REFERENCE_IMPORT_VERSION,buildReferenceInterpretationMessages,validateReferenceInterpretation,referenceReviewState,referenceEditorText,updateReferenceEditorText,
+  const app=vm.createContext({templateMode,project:{id:'p',paper:{materials}},$,REFERENCE_IMPORT_VERSION,buildReferenceInterpretationMessages,validateReferenceInterpretation,referenceReviewState,referenceEditorText,updateReferenceEditorText,
     callAi:async()=>{calls++;return JSON.stringify({outlineText:reference,warnings:[]});},AI_SCHEMAS:{},parseJsonResponse:JSON.parse,nowIso:()=> 'time',persistProject:async()=>{},renderOutlineImportStatus(){}});
   vm.runInContext(extract('ensureOutlineReferenceParsed'),app);
   await vm.runInContext('ensureOutlineReferenceParsed(null)',app);await vm.runInContext('ensureOutlineReferenceParsed(null)',app);
@@ -249,7 +250,7 @@ const facts={controller:'STM32F103C8T6',devices:[{id:'mcu',model:'STM32F103C8T6'
   assert.equal(saved.outlineReferenceAnalysis.status,'ready');
   assert.equal(referenceEditorText(JSON.parse(JSON.stringify(saved))),editorText,'刷新后同一个框仍显示解读结果');
 
-  Object.assign(app,{MIN_BODY_CHARS:15000,sanitizeTechnicalText:text=>text,clampReferenceCount:()=>15,
+  Object.assign(app,{DEFAULT_BODY_CHARS:15000,sanitizeTechnicalText:text=>text,clampReferenceCount:()=>15,
     updateProjectNameFromTitle(){},resetHardwareAnalysis(){},activeChapterRecords:()=>[]});
   vm.runInContext(extract('capturePaperMaterials'),app);
   $('paper-outline-reference').value=editorText;

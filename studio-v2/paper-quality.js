@@ -1,4 +1,4 @@
-import { hasChapterRole } from './outline-policy.js?v=20261018-3';
+import { hasChapterRole } from './outline-policy.js?v=20261213-2';
 
 export const FIGURE_ARTIFACT_TYPES = new Set([
   'device-image', 'result-image', 'circuit', 'system-framework', 'software-architecture', 'flowchart', 'timing',

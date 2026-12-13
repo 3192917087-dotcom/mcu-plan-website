@@ -7,13 +7,13 @@ const prompts = await readFile(new URL('../prompts.js', import.meta.url), 'utf8'
 const docx = await readFile(new URL('../docx-export.js', import.meta.url), 'utf8');
 const styles = await readFile(new URL('../styles.css', import.meta.url), 'utf8');
 const storage = await readFile(new URL('../storage.js', import.meta.url), 'utf8');
-const referenceLibrary = await readFile(new URL('../reference-library.js', import.meta.url), 'utf8');
+const referenceLibrary = await readFile(new URL('../cnki-records.js', import.meta.url), 'utf8');
 const referenceCatalog = await readFile(new URL('../reference-catalog.js', import.meta.url), 'utf8');
 const pdfWorker = await readFile(new URL('../vendor/pdf.worker.min.js', import.meta.url), 'utf8');
 const mockServer = await readFile(new URL('./mock-server.mjs', import.meta.url), 'utf8');
 const pinData = await readFile(new URL('../pin-data.js', import.meta.url), 'utf8');
 const paperQuality = await readFile(new URL('../paper-quality.js', import.meta.url), 'utf8');
-const activeRules = await readFile(new URL('../../studio-next/rules.js', import.meta.url), 'utf8');
+const activeRules = await readFile(new URL('../rules.js', import.meta.url), 'utf8');
 const referencedIds = [...app.matchAll(/\$\('([^']+)'\)/g)].map(match => match[1]);
 const htmlIds = [...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]);
 const dynamicIds = new Set(['ack-ai-conflicts']);
@@ -26,23 +26,23 @@ const assertions = [
   ['器件分析使用快速非推��请求', /buildHardwareMessages[\s\S]{0,1200}reasoning:\s*false[\s\S]{0,300}timeoutMs:\s*100000/.test(app)],
   ['空文本与损坏JSON可自动恢复', app.includes('EMPTY_AI_CONTENT') && app.includes('parseAiJson')],
   ['摘要限定300至500字且分段', prompts.includes('300至500字') && prompts.includes('2至3个自然段')],
-  ['正文最低目标调整为15000字', app.includes('const MIN_BODY_CHARS = 15000') && prompts.includes('export const MIN_BODY_CHARS = 15000') && /id="paper-target-chars"[^>]*min="15000"[^>]*value="15000"/.test(html) && html.includes('表格、图位和Mermaid代码不计入系统有效字数')],
+  ['正文目标可以浮动', app.includes('desiredBodyChars() * .95') && prompts.includes('export const DEFAULT_BODY_CHARS = 15000') && /id="paper-target-chars"[^>]*min="3000"[^>]*value="15000"/.test(html) && html.includes('图表、标题、公式和绘图提示不计入')],
   ['第四章流程图按独立逻辑链自适应', prompts.includes('groupWorkflowFunctions') && prompts.includes('依据独立判断链决定核心流程图数量') && prompts.includes('不设固定数量') && app.includes('应恰好归入一条独立程序逻辑链') && !app.includes('核心功能流程图超过2张')],
-  ['第五章展示图按结果场景自适应', prompts.includes('groupResultScenes') && prompts.includes('同一器件、同一屏幕页面或同一动作状态不得反复安排图片') && app.includes('应恰好归入一个可观察展示场景') && !app.includes('功能展示图超过3张')],
+  ['第五章展示图按结果场景自适应', prompts.includes('groupResultScenes') && prompts.includes('相同展示场景共用图片') && app.includes('应恰好归入一个可观察展示场景') && !app.includes('功能展示图超过3张')],
   ['目录按项目和参考结构独立规划', prompts.includes('referenceUnits') && prompts.includes('referenceUsage') && !prompts.includes('outlineVariationReference:') && app.includes('referenceAdoptionIssues') && !app.includes("source = 'local-fallback'")],
   ['图表之间要求实质正文', prompts.includes('任意两项视觉内容之间') && prompts.includes('图与图、图与表、表与图、表与表均不得连续出现') && app.includes('consecutiveVisualIssues')],
   ['插图占位与正文区分', prompts.includes('【非正文·插图位置：图x-x 图名】') && docx.includes("name: '论文插图提示'")],
   ['引脚表不含信号方向列', prompts.includes('外设信号、主控引脚、连接说明') && prompts.includes('禁止“信号方向”列')],
-  ['默认硬件规则完整', prompts.includes('最小系统开发板') && prompts.includes('10 kΩ') && prompts.includes('1.8寸')],
-  ['人体检测默认器件统一为TCRT5000', activeRules.includes("suggestion: 'TCRT5000'") && activeRules.includes('普通人体检测优先 TCRT5000') && activeRules.includes('TCRT5000') && !activeRules.includes('HC-SR501') && prompts.includes('人体检测类项目的默认器件为“TCRT5000') && prompts.includes('不得自行输出HC-SR501或LD2410')],
+  ['按项目核对硬件约束',prompts.includes('核对电平、电源、引脚冲突') && !app.includes('上拉电阻统一采用10 kΩ')],
+  ['区分传感器原理', activeRules.includes('不能混淆不同原理') && prompts.includes('不得把反射式避障模块写成热释电人体传感器')],
   ['方案功能排除工程配套项', prompts.includes('功能边界是硬性规则') && prompts.includes('不得把工程配套、连接条件或元件作用当成功能') && app.includes('normalizeSchemeFunctions') && app.includes('SCHEME_SUPPORT_ONLY_START_PATTERN') && app.includes('方案功能校验')],
-  ['方案强制替换旧人体传感器型号', app.includes('normalizeSchemeModelText') && app.includes("replace(/HC\\s*[-_ ]?\\s*SR501/gi, 'TCRT5000')") && prompts.includes('不得自行输出HC-SR501或LD2410')],
+  ['方案保留指定型号', app.includes('normalizeSchemeModelText') && !app.includes("gi, 'TCRT5000'") && !app.includes("gi, '1.8寸TFT'")],
   ['9898中转站专用预设', app.includes('newapi9898') && app.includes('gpt-5.5') && html.includes('9898.ai 中转站（GPT）') && app.includes('https://www.9898.ai/v1')],
   ['PDF原理图读取入口', html.includes('id="paper-schematic-file"') && app.includes('extractPdfTextFallback') && prompts.includes('schematicText')],
   ['STM32F103完整I2C复用脚', /i2c_scl:\s*\['PB6','PB8','PB10'\]/.test(pinData) && /i2c_sda:\s*\['PB7','PB9','PB11'\]/.test(pinData)],
   ['程序文件显示具体名称', html.includes('id="code-file-list"') && app.includes('renderCodeFileList')],
-  ['程序仅保留一个多选追加入口', html.includes('id="paper-code-folder"') && !html.includes('webkitdirectory') && !html.includes('id="program-picker-dialog"') && !app.includes('selectProgramDirectory') && html.includes('.ino,.pde,.s,.asm,.a51') && app.includes('PROGRAM_FILE_EXTENSIONS') && app.includes('data-remove-code-file') && app.includes('MAX_PROGRAM_TOTAL_CHARS')],
-  ['多程序文件按文件均衡送入AI', prompts.includes('function buildSourceCodeExcerpt') && prompts.includes('Math.floor(limit / records.length)') && app.includes('Prompts.buildSourceCodeExcerpt(materials.codeFiles')],
+  ['程序支持多选追加和整个文件夹', html.includes('id="paper-code-folder"') && html.includes('webkitdirectory') && html.includes('paper-project-folder') && !html.includes('id="program-picker-dialog"') && !app.includes('selectProgramDirectory') && html.includes('.ino,.pde,.s,.asm,.a51') && app.includes('PROGRAM_FILE_EXTENSIONS') && app.includes('data-remove-code-file') && app.includes('MAX_PROGRAM_TOTAL_CHARS')],
+  ['多程序文件按重要度与上下文预算送入AI', prompts.includes('function buildSourceCodeExcerpt') && prompts.includes('extractProgram(codeFiles') && app.includes('Prompts.buildSourceCodeExcerpt(materials.codeFiles')],
   ['任务书和开题报告只提取背景方向', html.includes('id="paper-source-file"') && html.includes('id="btn-clear-source-file"') && app.includes('readSourceDocumentFile') && app.includes('clearSourceDocument') && app.includes('sourceDocumentText') && prompts.includes('不得从该文档提取、补充或覆盖器件清单、功能要求、引脚和测试结果') && prompts.includes('backgroundNotes')],
   ['主控开发软件自动匹配', app.includes("if (/STM32/.test(value)) return ['Keil 5', 'STM32CubeMX']") && app.includes("if (is51Controller(value)) return ['Keil 5']") && app.includes("/ARDUINO|ATMEGA328|ESP32/.test(value)") && prompts.includes('developmentTools')],
   ['自动开发软件可随主控替换', app.includes('autoDevelopmentTools') && app.includes('previousAutoTools') && app.includes('materials.autoDevelopmentTools = mergedTools.automaticTools')],
@@ -67,7 +67,7 @@ const assertions = [
   ['标题题注及表格均绑定WPS真实内置样式', docx.includes("{ from: 'Heading1', to: '2', name: 'heading 1' }") && docx.includes("{ from: 'Heading2', to: '3', name: 'heading 2' }") && docx.includes("{ from: 'Heading3', to: '4', name: 'heading 3' }") && docx.includes("{ from: 'Caption', to: '5', name: 'caption' }") && docx.includes("style: level === 1 ? 'Heading1' : level === 2 ? 'Heading2' : 'Heading3'") && docx.includes("style: 'Caption'") && docx.includes("style: rowIndex === 0 ? 'ThesisTableHeader' : 'ThesisTableText'")],
   ['最终检查只显示当前遗留问题', app.includes('normalized.paper.quality.issues = mergeFinalQualityIssues') && app.includes('论文最终检查通过') && app.includes('最终仍有') && paperQuality.includes('isResolvedQualityConclusion') && prompts.includes('如果没有遗留问题，必须返回空数组')],
   ['正文长段生成与导出均受控', prompts.includes('单段不得超过380个中文字符') && prompts.includes('段落之间使用一个空行分隔') && app.includes('function longProseParagraphIssues') && app.includes('paragraph-length-') && docx.includes('function splitLongBodyParagraph')],
-  ['文献库完整导入551条', referenceLibrary.includes('count:551') && (referenceLibrary.match(/"id":"lib-/g) || []).length === 551],
+  ['内置知网文献',referenceLibrary.includes('CNKI_RECORDS') && (referenceLibrary.match(/"id":\s*"cnki-/g)||[]).length>=200],
   ['独立文献工具入口完整', ['view-tools', 'standalone-reference-form', 'standalone-reference-title', 'standalone-reference-count', 'standalone-reference-list', 'btn-copy-standalone-references'].every(id => html.includes(`id="${id}"`)) && app.includes("currentRoute === 'tools'")],
   ['独立文献结果可清除', html.includes('id="btn-standalone-clear-results"') && app.includes('function clearStandaloneReferenceResults') && app.includes("btn-standalone-clear-results').addEventListener")],
   ['励志语有本地回退并定期调用AI补充', html.includes('id="daily-motivation-text"') && app.includes('function refreshDailyMotivation') && app.includes('MOTIVATION_AI_INTERVAL = 4') && prompts.includes('buildDailyMotivationMessages')],
@@ -81,7 +81,7 @@ const assertions = [
   ['正文补写失败不阻断后续阶段', app.includes('字数补写请求未完成，继续进行摘要和检查')],
   ['论文参考文献开关与自定义篇数', html.includes('id="paper-use-references"') && html.includes('id="paper-reference-count"') && app.includes('useReferencesInPaper') && app.includes('referenceRecommendationCount')],
   ['空白文献按开关自动推荐', app.includes("project.paper.materials.useReferencesInPaper !== false && !project.paper.materials.referencesText.trim()") && app.includes("recommendReferences({ automatic: true") && app.includes("generation.phase = 'references'")],
-  ['文献中外文比例固定7比3', app.includes('Math.round(total * 0.7)') && app.includes('balanceReferenceSelection') && prompts.includes('languageTargets') && prompts.includes('中外文比例固定约7:3')],
+  ['语言配额尊重可核验数量', app.includes('REFERENCE_LIBRARY_META.foreignCount') && app.includes('balanceReferenceSelection') && prompts.includes('languageTargets') && prompts.includes('以候选库实际语种为限')],
   ['用户文献优先保留并顺序编号', app.includes('const existing = referenceTextEntries(materials.referencesText)') && app.includes('existing.map((item, index) => `[${index + 1}] ${item}`)') && app.includes("keys.add(`title:${titleKey}`)")],
   ['推荐请求总会恢复按钮状态', /async function recommendReferences[\s\S]+?finally\s*\{[\s\S]+?button\.disabled = false/.test(app)],
   ['第三章不再生成重复硬件框架图', !prompts.includes("makeArtifact('hardware-block'") && app.includes('硬件电路小节不应重复总体框架图')],

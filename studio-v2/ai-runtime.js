@@ -2,7 +2,7 @@
 export function resolveAiProfile(config = {}, reasoning = false) {
   const model = String(reasoning ? config.reasoningModel || config.chatModel : config.chatModel || '');
   if (/(?:^|\/)kimi-k3(?:$|[-_.:])/i.test(model)) return { id: 'kimi-k3', model, label: 'Kimi K3' };
-  if (config.provider === 'deepseek' || /api\.deepseek\.com/i.test(config.apiUrl || '')) return { id: 'deepseek', model, label: 'DeepSeek' };
+  if (config.provider === 'deepseek' || /^https:\/\/api\.deepseek\.com(?:\/|$)/i.test(config.apiUrl || '') || /(?:^|\/)deepseek-(?:v4-pro|(?:v4-)?flash)$/i.test(model)) return { id: 'deepseek', model, label: 'DeepSeek' };
   return { id: config.provider || 'compatible', model, label: 'AI' };
 }
 
@@ -11,6 +11,8 @@ export function taskFromLabel(label = '', jsonMode = false) {
   if (/励志|鼓励/.test(label)) return 'motivation';
   if (/格式修复/.test(label)) return 'json-repair';
   if (/统一资料|项目理解/.test(label)) return 'brief';
+  if (/方案资料分析/.test(label)) return 'import';
+  if (/参考目录/.test(label)) return 'reference-outline';
   if (/器件|引脚/.test(label)) return 'hardware';
   if (/论文结构/.test(label)) return 'outline';
   if (/一致性|技术复检/.test(label)) return 'audit';
@@ -28,18 +30,56 @@ export function requestPolicy(config, options = {}) {
   const task = options.task || taskFromLabel(options.requestLabel, options.jsonMode);
   const finalTokens = Math.min(32768, Math.max(256, Number(options.maxTokens) || 8192));
   const kimi = profile.id === 'kimi-k3';
+  const deepseek = profile.id === 'deepseek';
+  const longText = !options.jsonMode && ['chapter', 'repair'].includes(task);
   const high = ['brief', 'hardware', 'outline', 'audit'].includes(task);
   const reasoningReserve = high ? 8192 : 4096;
   const timeoutMs = kimi
     ? ({ connection: 45000, motivation: 45000, chapter: 300000, audit: 240000, brief: 240000 }[task] || 180000)
-    : Number(options.timeoutMs) || (options.reasoning ? 240000 : 180000);
+    : Number(options.timeoutMs) || (deepseek && longText ? 360000 : options.reasoning ? 240000 : 180000);
   return {
     ...profile, task, finalTokens,
     effort: high ? 'high' : 'low',
-    completionTokens: kimi ? Math.min(65536, Math.max(4096, finalTokens + reasoningReserve)) : finalTokens,
+    completionTokens: kimi ? Math.min(65536, Math.max(4096, finalTokens + reasoningReserve)) :
+      deepseek && options.reasoning ? Math.min(65536, finalTokens + reasoningReserve) : finalTokens,
     timeoutMs, idleTimeoutMs: kimi ? 90000 : timeoutMs,
-    attempts: kimi ? 3 : 2, stream: kimi,
+    attempts: kimi ? 3 : 2, stream: kimi || (deepseek && longText),
   };
+}
+
+function jsonExample(schema) {
+  if (schema.enum) return schema.enum[0];
+  if (schema.type === 'object') return Object.fromEntries(Object.entries(schema.properties).map(([key, value]) => [key, jsonExample(value)]));
+  if (schema.type === 'array') return [jsonExample(schema.items)];
+  return schema.type === 'boolean' ? false : schema.type === 'number' ? 0 : '';
+}
+
+// DeepSeek JSON mode guarantees syntax only. Check each task's minimum usable fields
+// while leaving optional and nested fields to the domain validators.
+function deepseekObjectErrors(value, task, schema) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.keys(value).length) return ['未返回任务所需的 JSON 对象'];
+  if (!schema?.properties) return [];
+  const required = {
+    'reference-outline': ['outlineText'], hardware: ['devices'], scheme: ['devices','functions'],
+    outline: ['chapters'], brief: ['overview','functionCoverage'], references: ['selected'],
+    audit: ['issues'], patch: ['patches'], extras: ['abstractCn','abstractEn'], motivation: ['text'],
+  }[task];
+  if (!required) return Object.keys(schema.properties).some(key => Object.hasOwn(value,key)) ? [] : ['缺少指定字段'];
+  return required.filter(key => {
+    const kind = schema.properties[key]?.type;
+    return kind === 'array' ? !Array.isArray(value[key]) : kind === 'string' ? !String(value[key] || '').trim() || typeof value[key] !== 'string' : !Object.hasOwn(value,key);
+  }).map(key => key + '缺失或类型错误');
+}
+
+function deepseekJsonMessages(messages, schema, retry = false) {
+  const hint = (retry ? '上次未收到有效对象。重新输出全部内容。' : '') +
+    '只返回一个 JSON 对象，禁止代码围栏、注释及额外解释。' +
+    (schema ? '下列示例仅说明字段和类型，实际值、可选项和数量按任务填写，空列表写 []。' + JSON.stringify(jsonExample(schema))
+      : '保留任务指定的键和层级。对象语法示例为 {"key":"value"}，请使用任务的实际字段。');
+  const first = messages[0];
+  return first?.role === 'system'
+    ? [{ ...first, content: first.content + '\n' + hint }, ...messages.slice(1)]
+    : [{ role: 'system', content: hint }, ...messages];
 }
 
 export function buildAiPayload(config, messages, options = {}, policy = requestPolicy(config, options)) {
@@ -55,7 +95,10 @@ export function buildAiPayload(config, messages, options = {}, policy = requestP
     payload.max_tokens = policy.finalTokens;
     if (policy.id === 'deepseek') {
       payload.thinking = { type: options.reasoning ? 'enabled' : 'disabled' };
-      if (!options.reasoning) payload.temperature = 0.35;
+      payload.max_tokens = policy.completionTokens;
+      if (options.reasoning) payload.reasoning_effort = 'high';
+      else payload.temperature = 0.35;
+      if (options.jsonMode) payload.messages = deepseekJsonMessages(messages, options.schema);
     } else if (policy.id === 'moonshot' || policy.id === 'zhipu') {
       payload.temperature = 1;
       if (options.reasoning && policy.id === 'zhipu') payload.thinking = { type: 'enabled' };
@@ -174,7 +217,7 @@ export async function requestAi(config, messages, options = {}, dependencies = {
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason || new DOMException('已暂停', 'AbortError'));
     signal?.addEventListener('abort', abort, { once: true });
-    const attemptTimeout = !attempt ? policy.timeoutMs : policy.id === 'kimi-k3'
+    const attemptTimeout = !attempt || policy.id === 'deepseek' ? policy.timeoutMs : policy.id === 'kimi-k3'
       ? Math.min(120000, policy.timeoutMs) : Math.max(45000, Math.min(120000, Math.round(policy.timeoutMs * 0.72)));
     let idleTimer;
     const resetIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => controller.abort(new DOMException('AI长时间未返回数据', 'TimeoutError')), policy.idleTimeoutMs); };
@@ -218,15 +261,19 @@ export async function requestAi(config, messages, options = {}, dependencies = {
             continued = true;
             payload.messages = [...payload.messages, result.message, { role: 'user', content: '上次达到输出上限。严格接着最后一个字符续写本次任务，完成剩余内容。不要重新开始、不要复述已有段落，不要补写新的章节；若在表格或Mermaid代码块中断，从断点继续，不要重开代码块。' }];
           }
+        } else if (policy.id === 'deepseek') {
+          payload.max_tokens = Math.min(65536, payload.max_tokens * 2);
         } else payload[Object.hasOwn(payload, 'max_completion_tokens') ? 'max_completion_tokens' : 'max_tokens'] = Math.min(32768, policy.finalTokens * 2);
         throw new AiRequestError('AI输出达到长度上限，正在增加额度恢复完整内容', 'OUTPUT_TRUNCATED', { partialText: combined });
       }
       if (result.finishReason && result.finishReason !== 'stop') throw new AiRequestError(`AI未完成正文输出（${result.finishReason}）`, 'UNEXPECTED_FINISH', { partialText: combined });
       if (!result.text.trim()) throw new AiRequestError('AI没有返回最终文本', 'EMPTY_AI_CONTENT', { partialText: prefix });
-      if (options.jsonMode && policy.id === 'kimi-k3') {
+      if (options.jsonMode && ['kimi-k3', 'deepseek'].includes(policy.id)) {
         let value;
         try { value = JSON.parse(combined); } catch { throw new AiRequestError('AI返回的JSON不完整', 'INVALID_JSON'); }
-        const errors = validateJsonShape(value, options.schema);
+        const errors = policy.id === 'deepseek'
+          ? deepseekObjectErrors(value, policy.task, options.schema)
+          : validateJsonShape(value, options.schema);
         if (errors.length) throw new AiRequestError(`AI返回字段不完整：${errors.slice(0, 3).join('；')}`, 'INVALID_JSON');
       }
       await onProgress({ phase: 'complete', text: combined, attempt, profile: policy.id });
@@ -241,7 +288,9 @@ export async function requestAi(config, messages, options = {}, dependencies = {
       const retryable = timedOut || error instanceof TypeError || ['RETRYABLE_HTTP', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON', 'INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code);
       if (!retryable || attempt + 1 === policy.attempts) throw error;
       if (policy.id === 'kimi-k3') payload.reasoning_effort = 'low';
-      else if (policy.id === 'deepseek') { payload.model = config.chatModel; payload.thinking = { type: 'disabled' }; payload.temperature = 0.25; }
+      else if (policy.id === 'deepseek' && options.jsonMode && ['EMPTY_AI_CONTENT', 'INVALID_JSON'].includes(error.code)) {
+        payload.messages = deepseekJsonMessages(messages, options.schema, true);
+      }
       await onProgress({ phase: 'retrying', text: error.partialText || '', attempt: attempt + 1, reason: error.code, profile: policy.id });
       // Do not create overlapping upstream requests by instantly retrying a timed-out long write.
       retryDelay ||= timedOut ? 5000 : 1200;

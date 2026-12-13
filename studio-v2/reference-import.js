@@ -1,4 +1,4 @@
-import { parseReferenceOutline } from './outline-policy.js?v=20261018-3';
+import { parseReferenceOutline } from './outline-policy.js?v=20261213-2';
 import { normalizeReferenceSource, normalizeReferenceOcr, referenceTextAssessment, referenceOcrScore } from './reference-text.js?v=20261018-3';
 
 export const REFERENCE_IMPORT_VERSION = 3;
@@ -8,6 +8,7 @@ export function referenceEditorText(materials = {}) {
   const analysis=materials.outlineReferenceAnalysis;
   const current=analysis?.version===REFERENCE_IMPORT_VERSION && analysis.inputText===inputText
     && ['ready','needs-review'].includes(analysis.status);
+  if(current && analysis.mode && analysis.draftText===undefined) return inputText;
   return current ? String(analysis.draftText ?? analysis.outlineText ?? inputText) : inputText;
 }
 
@@ -17,7 +18,7 @@ export function updateReferenceEditorText(materials = {}, value = '') {
   const analysis=materials.outlineReferenceAnalysis;
   const current=analysis?.version===REFERENCE_IMPORT_VERSION && analysis.inputText===String(materials.outlineReferenceText || '').trim()
     && ['ready','needs-review'].includes(analysis.status);
-  if(current && text) {
+  if(current && text && !analysis.mode) {
     analysis.draftText=String(value);
     analysis.status='needs-review';
     analysis.reviewIssues=[];

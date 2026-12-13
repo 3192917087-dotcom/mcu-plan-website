@@ -1,0 +1,58 @@
+# 器件照片来源
+
+自备照片来自工作室的元件图库。下列补充照片保留原作者及其许可，文件仅缩放和转码用于文档。
+
+- nano-1.jpg　Arduino Nano.jpg · David Mellis · CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Arduino_Nano.jpg · https://creativecommons.org/licenses/by/2.0
+- nano-2.jpg　Arduino Nano Clone.jpg · Ogidya · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_Nano_Clone.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- nano-3.jpg　ArduinoNanoTop.jpg · Prikol666 · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:ArduinoNanoTop.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- nano-4.jpg　Arduino Nano on table.jpg · MegaMegaAndOmega · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_Nano_on_table.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- dht22-1.jpg　AM2302 (DHT22) digital temperature and humidity sensor module.jpg · Suyash Dwivedi · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:AM2302_(DHT22)_digital_temperature_and_humidity_sensor_module.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- dht22-2.jpg　DHT22 digital temperature and humidity sensor module pcb.jpg · Suyash Dwivedi · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:DHT22_digital_temperature_and_humidity_sensor_module_pcb.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- dht22-3.jpg　DHT22-Temperatur-Sensor.jpg · Ubahnverleih · CC0 · https://commons.wikimedia.org/wiki/File:DHT22-Temperatur-Sensor.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- dht22-4.jpg　Sensor Umidade Temperatura Am2302 Dht22.png · Phnox · CC0 · https://commons.wikimedia.org/wiki/File:Sensor_Umidade_Temperatura_Am2302_Dht22.png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- dht22-5.jpg　Módulo Sensor de Umidade e Temperatura DHT22 (Vista Superior).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Sensor_de_Umidade_e_Temperatura_DHT22_(Vista_Superior).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- dht22-6.jpg　DHT 22 Sensor.jpg · L293D · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:DHT_22_Sensor.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- bme280-1.jpg　SparkFun Atmospheric Sensor Breakout - BME280 13676.jpg · SparkFun · CC BY 2.0 · https://commons.wikimedia.org/wiki/File:SparkFun_Atmospheric_Sensor_Breakout_-_BME280_13676.jpg · https://creativecommons.org/licenses/by/2.0
+- l298n-1.jpg　Módulo Driver de Motor Ponte H L298N (Vista Superior).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Driver_de_Motor_Ponte_H_L298N_(Vista_Superior).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- l298n-2.jpg　Módulo Driver de Motor Ponte H L298N (Vista Inferior).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Driver_de_Motor_Ponte_H_L298N_(Vista_Inferior).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- byj48-1.jpg　Motor de Passo 28BYJ-48 5V DC (Vista Traseira).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:Motor_de_Passo_28BYJ-48_5V_DC_(Vista_Traseira).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- byj48-2.jpg　Motor de Passo 28BYJ-48 5V DC (Vista Frontal).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:Motor_de_Passo_28BYJ-48_5V_DC_(Vista_Frontal).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- hcsr501-1.jpg　Módulo Sensor de Presença PIR (Lente Fresnel - Vista Frontal).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Sensor_de_Presen%C3%A7a_PIR_(Lente_Fresnel_-_Vista_Frontal).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- hcsr501-2.jpg　Módulo Sensor de Presença Pir (HW-416A - HC-SR501 - Vista Posterior).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Sensor_de_Presen%C3%A7a_Pir_(HW-416A_-_HC-SR501_-_Vista_Posterior).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- pico-1.jpg　Raspberry Pi Pico oblique.jpg · Phiarc · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_Pi_Pico_oblique.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- pico-2.jpg　Raspberry Pi Pico top and bottom composite.jpg · Phiarc · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_Pi_Pico_top_and_bottom_composite.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- pico-3.jpg　Raspberry Pi Pico top and bottom.jpg · Ogidya · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_Pi_Pico_top_and_bottom.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- picowh-1.jpg　Raspberry Pi Pico WH up.jpg · Spageektti · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_Pi_Pico_WH_up.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- picowh-2.jpg　Raspberry Pi Pico WH bottom.jpg · Spageektti · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_Pi_Pico_WH_bottom.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- pico2-1.jpg　Raspberry PI Pico 2 (1).jpg · Suyash Dwivedi · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Raspberry_PI_Pico_2_(1).jpg · https://creativecommons.org/licenses/by-sa/4.0
+- pico2-2.jpg　Top view of a Raspberry Pi Pico 2 microcontroller board.jpg · Profpcde · CC0 · https://commons.wikimedia.org/wiki/File:Top_view_of_a_Raspberry_Pi_Pico_2_microcontroller_board.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- pico2-3.jpg　Bottom view of a Raspberry Pi Pico 2 microcontroller board.jpg · Profpcde · CC0 · https://commons.wikimedia.org/wiki/File:Bottom_view_of_a_Raspberry_Pi_Pico_2_microcontroller_board.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- nodemcu-1.jpg　NodeMCU DEVKIT 1.0.jpg · Vowstar · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:NodeMCU_DEVKIT_1.0.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- nodemcu-2.jpg　Wemos LoLin NodeMCU V3-2874.jpg · Raimond Spekking · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Wemos_LoLin_NodeMCU_V3-2874.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- nodemcu-3.jpg　NodeMCU Lua Lol1n V3.jpg · Popolon · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:NodeMCU_Lua_Lol1n_V3.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- bread-1.jpg　400 points breadboard.jpg · oomlout · CC BY-SA 2.0 · https://commons.wikimedia.org/wiki/File:400_points_breadboard.jpg · https://creativecommons.org/licenses/by-sa/2.0
+- bread-2.jpg　Breadboard 2.jpg · Maskaravivek · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Breadboard_2.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- l293d-1.jpg　L293D motor driver module.jpg · ChristianSW · CC0 · https://commons.wikimedia.org/wiki/File:L293D_motor_driver_module.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- mega-1.jpg　Arduino Mega 2560 (HW-888) front.jpg · Goga504 · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_Mega_2560_(HW-888)_front.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- mega-2.jpg　Arduino MEGA 2560 R3, front side.jpg · Dsimic · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_MEGA_2560_R3,_front_side.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- mega-3.jpg　Arduino MEGA2560.png · Arduino · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_MEGA2560.png · https://creativecommons.org/licenses/by-sa/4.0
+- uno-1.jpg　Arduino Uno - R3.jpg · SparkFun Electronics from Boulder, USA · CC BY 2.0 · https://commons.wikimedia.org/wiki/File:Arduino_Uno_-_R3.jpg · https://creativecommons.org/licenses/by/2.0
+- uno-2.jpg　Arduino Uno 006.jpg · oomlout · CC BY-SA 2.0 · https://commons.wikimedia.org/wiki/File:Arduino_Uno_006.jpg · https://creativecommons.org/licenses/by-sa/2.0
+- uno-3.jpg　Arduino Uno board.jpg · JrawX · CC0 · https://commons.wikimedia.org/wiki/File:Arduino_Uno_board.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- unor4-1.jpg　Arduino UNO R4 WiFi.jpg · Lomrjyo · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Arduino_UNO_R4_WiFi.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- esp32-1.jpg　ESP32 Dev Board.jpg · Edwiyanto · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:ESP32_Dev_Board.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- esp32-2.jpg　Espressif ESP-WROOM-32 Wi-Fi & Bluetooth Module.jpg · Brian Krent · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Espressif_ESP-WROOM-32_Wi-Fi_%26_Bluetooth_Module.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- esp32c3-1.jpg　ESP32-C3 RISC-V NodeMCU board.jpg · Popolon · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:ESP32-C3_RISC-V_NodeMCU_board.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- esp32c6-1.jpg　RISC-V ESP32-C6-WROOM-1.devboard.jpg · Popolon · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:RISC-V_ESP32-C6-WROOM-1.devboard.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- cam-1.jpg　ESP32-CAM.jpg · Nowforever · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:ESP32-CAM.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- bmp280-1.jpg　BMP280Sensor.jpg · AGermanBeck · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:BMP280Sensor.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- ds3231-1.jpg　DS3231 based RTC module.jpg · Suyash.dwivedi · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:DS3231_based_RTC_module.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- ds3231-2.jpg　DS3231.jpg · Антон Пищулин · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:DS3231.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- uln-1.jpg　ULN2003 unioplar stepper motor driver module.jpg · Kushagra Keshari · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:ULN2003_unioplar_stepper_motor_driver_module.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- ds1307-1.jpg　Adafruit DS1307 Real Time Clock module - assembled.jpg · oomlout · CC BY-SA 2.0 · https://commons.wikimedia.org/wiki/File:Adafruit_DS1307_Real_Time_Clock_module_-_assembled.jpg · https://creativecommons.org/licenses/by-sa/2.0
+- relay2-1.jpg　Módulo Relé 2 Canais HW-383 (Vista Superior).png · Luiz Augusto Souza de Mesquita · CC0 · https://commons.wikimedia.org/wiki/File:M%C3%B3dulo_Rel%C3%A9_2_Canais_HW-383_(Vista_Superior).png · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- relay-1.jpg　SRD-05VDC-SL-C 5V one-channel relay module.jpg · Suyash Dwivedi · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:SRD-05VDC-SL-C_5V_one-channel_relay_module.jpg · https://creativecommons.org/licenses/by-sa/4.0
+- lcd-1.jpg　Lcd 16x2.png · Mendezmh · Public domain · https://commons.wikimedia.org/wiki/File:Lcd_16x2.png
+- stc-1.jpg　STC89C52.jpg · BreakdownDiode · CC BY-SA 3.0 · https://commons.wikimedia.org/wiki/File:STC89C52.jpg · https://creativecommons.org/licenses/by-sa/3.0
+- tb6612-1.jpg　TB6612FNG.jpg · Krishnav25 · CC0 · https://commons.wikimedia.org/wiki/File:TB6612FNG.jpg · http://creativecommons.org/publicdomain/zero/1.0/deed.en
+- keypad-1.jpg　Keypad arduino.jpg · Goga504 · CC BY-SA 4.0 · https://commons.wikimedia.org/wiki/File:Keypad_arduino.jpg · https://creativecommons.org/licenses/by-sa/4.0

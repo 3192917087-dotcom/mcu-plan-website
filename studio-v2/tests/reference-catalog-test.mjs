@@ -1,46 +1,34 @@
+import { ENGLISH_CNKI } from '../cnki-english.js';
 import assert from 'node:assert/strict';
-import { REFERENCE_LIBRARY as WORKBOOK_LIBRARY } from '../reference-library.js';
-import { CNKI_REFERENCE_LIBRARY } from '../reference-library-cnki.js';
-import { CNKI_EXPANDED_REFERENCES } from '../reference-library-cnki-expanded.js';
-import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady } from '../reference-catalog.js';
-import { parseReferences, formatReferenceRecord } from '../../studio-next/rules.js';
+import { CNKI_RECORDS } from '../cnki-records.js';
+import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from '../reference-catalog.js';
+import { parseReferences, formatReferenceRecord } from '../rules.js';
 
 const normalize = value => String(value || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
-const originalTitles = new Set(WORKBOOK_LIBRARY.map(item => normalize(item.title)));
-const originalDois = new Set(WORKBOOK_LIBRARY.map(item => normalize(item.identifier)).filter(Boolean));
-const newTitles = new Set();
-const newDois = new Set();
-
-assert.equal(REFERENCE_LIBRARY_META.count, WORKBOOK_LIBRARY.length + CNKI_REFERENCE_LIBRARY.length + CNKI_EXPANDED_REFERENCES.length);
-assert.equal(CNKI_REFERENCE_LIBRARY.length, 14);
-assert.equal(CNKI_EXPANDED_REFERENCES.length, 100);
-
-for (const item of [...CNKI_REFERENCE_LIBRARY, ...CNKI_EXPANDED_REFERENCES]) {
-  const title = normalize(item.title);
-  const doi = normalize(item.identifier);
-  assert.ok(!originalTitles.has(title) && !newTitles.has(title), `duplicate title: ${item.title}`);
-  if (doi) assert.ok(!originalDois.has(doi) && !newDois.has(doi), `duplicate DOI: ${item.identifier}`);
-  newTitles.add(title);
-  if (doi) newDois.add(doi);
-  assert.ok(referencePublicationReady(item), `missing publication metadata: ${item.title}`);
-  assert.match(item.url, /^https:\/\/(?:www\.cnki\.com\.cn\/Article\/CJFDTOTAL-|wap\.cnki\.net\/touch\/web\/Journal\/Article\/)/);
-  const parsed = parseReferences([{
-    id: item.id,
-    authors: item.authors,
-    title: item.title,
-    documentType: 'J',
-    source: item.source,
-    year: item.year,
-    volume: item.volume,
-    issue: item.issue,
-    pages: item.pages,
-    volumeNotPublished: item.volumeNotPublished,
-    formatted: item.formatted,
-  }])[0];
-  assert.equal(formatReferenceRecord(parsed), item.formatted);
-  assert.ok(!item.formatted.includes('待补充'));
+assert.ok(CNKI_RECORDS.every(v=>v.pages && v.issue && v.source && v.formatted && v.url));
+assert.ok(CNKI_RECORDS.filter(x=>x.language==='中文').length>=200);
+assert.equal(REFERENCE_LIBRARY_META.count, REFERENCE_LIBRARY.length);
+for(const k of ['id','title','url']) assert.equal(new Set(CNKI_RECORDS.map(x=>normalize(x[k]))).size,CNKI_RECORDS.length,k);
+assert.ok(ENGLISH_CNKI.length>=100);
+assert.ok(ENGLISH_CNKI.every(item=>item.excerpt && item.excerpt.split(/\s+/).length<=15));
+assert.ok(ENGLISH_CNKI.every(r=>r.formatted.startsWith(r.authors+'. ') && fullAuthorNames(r.authors)));
+assert.ok(!fullAuthorNames('WANG Z, Li Y'));
+assert.ok(!fullAuthorNames('John Smith, Z. Y.'));
+assert.ok(fullAuthorNames('Li Wei, Martín Pérez'));
+const year = new Date().getFullYear();
+for (const item of REFERENCE_LIBRARY) {
+  assert.ok(referencePublicationReady(item));
+  assert.ok(item.year>=year-4 && item.year<=year);
+  assert.match(item.url,/^https:\/\/(?:[\w-]+\.)*cnki\.(?:net|com\.cn)\//);
+  assert.equal(formatReferenceRecord(parseReferences([item])[0]),item.formatted);
+  const parsed=parseReferences(item.formatted)[0];
+  assert.equal(+parsed.year,item.year);
+  if(!item.pages) {
+    assert.equal(parsed.documentType,'J/OL');
+    assert.equal(parsed.url,item.url);
+    assert.equal(formatReferenceRecord(parsed),item.formatted);
+  }else if(item.volume)assert.equal(formatReferenceRecord(parsed),item.formatted);
 }
-
-assert.equal(REFERENCE_LIBRARY.filter(item => item.id.startsWith('cnki-')).length, 114);
-assert.ok(CNKI_EXPANDED_REFERENCES.every(item => item.year >= 2022 && item.year <= 2026));
-console.log(`Reference catalog OK: ${REFERENCE_LIBRARY.length} total, ${CNKI_EXPANDED_REFERENCES.length} additional CNKI records`);
+for (const overrides of [{year:year-5},{year:year+1},{url:'https://cnki.net.example.org'},{language:'外文',authors:'ZHANG Z, LI Y'}])
+  assert.equal(referencePublicationReady({...CNKI_RECORDS[0],...overrides}),false);
+console.log('CNKI catalog OK',REFERENCE_LIBRARY.length);

@@ -7,6 +7,7 @@ const {
   Document,
   Footer,
   HeadingLevel,
+  ImageRun,
   LevelFormat,
   LineRuleType,
   NumberFormat,
@@ -408,10 +409,50 @@ function splitLongBodyParagraph(value, maximum = 420) {
   return output.length > 1 ? output : [text];
 }
 
-function contentBlocks(content) {
+function drawingBrief(title,lines) {
+  const timing=/时序/.test(title)||lines.some(l=>/sequenceDiagram/.test(l));
+  const frame=/框架|结构|架构|组成|模块图/.test(title);
+  const main=/主程序|主循环|持续轮询|连续采样/.test(title);
+  const start='请绘制“'+title+'”，用于 A4 纵向本科论文。白底黑线，中文标签水平居中，线宽统一。图内不画题注、图号、说明文字或装饰。';
+  if(timing&&lines.some(l=>/sequenceDiagram/.test(l))) return [start,'参与者横向排列，生命线向下，事件由上至下。调用用实线箭头，应答用虚线，保留原消息顺序、方向及条件。','参与者和消息按以下定义绘制',...lines.filter(l=>!/sequenceDiagram/.test(l))];
+  const nodes=new Map(),edges=[];
+  const source=lines.join('\n').replace(/(?:flowchart|graph)\s+(?:TD|TB|LR|RL|BT)/ig,'');
+  const reduced=source.replace(/([A-Za-z_][\w-]*?)\s*(\(\[[^\]]*\]\)|\[\[[^\]]*\]\]|\[[^\]]*\]|\{[^}]*\}|\([^)]*\))/g,(_,id,box)=>{
+    const label=box.replace(/^[\s([{"'“]+|[\s)\]}"'”]+$/g,'').trim();
+    const type=frame?'矩形':/^[{]/.test(box)?'菱形判断框':/^(开始|结束|返回|启动)$/.test(label)?'圆角终止框':'矩形处理框';
+    nodes.set(id,{type,label});return id+' ';
+  });
+  for(const line of reduced.split(/[\n;]/)){
+    const tokens=line.trim().split(/\s*(<-->|-->|--\s*[^>\n-]+?\s*-->|-\.->|==>)(?:\s*\|([^|]*)\|)?\s*/);
+    for(let i=1;i<tokens.length;i+=3){
+      const from=tokens[i-1].trim(),to=tokens[i+2]?.trim();
+      if(!from||!to)continue;
+      edges.push({from,to,branch:tokens[i+1]||tokens[i].replace(/[-=<>.]/g,'').trim(),arrow:tokens[i]==='<-->'?'双向连接':'指向'});
+    }
+  }
+  const brief=[start,timing?'横向时序图，时间从左到右。首尾设置开始和结束，发起、应答、数据和超时处理按下列连接排列；保留给定的电平、时长和单位，禁止添加未给出的波形参数。':frame?(/软件/.test(title)?'主程序在上，按调用层级向下排列子模块，同层水平对齐。模块均用矩形。':'输入模块排在左侧，主控居中，输出模块在右侧，双向通信模块放在下方。每个模块单独绘制矩形框。'):'主干从上到下。开始、结束各用一个圆角终止框，处理步骤用矩形，条件用菱形。标清每个判断出口，支路就近汇合。'];
+  const label=id=>nodes.get(id)?.label||id;
+  brief.push('节点清单（编号仅用于连接，成图隐藏编号）');
+  for(const [id,n] of nodes)brief.push(id+'　'+n.type+'「'+n.label+'」');
+  if(!frame&&!Array.from(nodes.values()).some(n=>n.label==='开始'))brief.push('补入圆角起点「开始」，接首个处理步骤。');
+  if(!frame&&!Array.from(nodes.values()).some(n=>n.label==='结束'))brief.push('补入圆角终点「结束」，表示本次调用或本轮处理结束。');
+  brief.push('连接顺序与方向');
+  const ids=Array.from(nodes.keys());
+  for(const e of edges)brief.push(e.from+'「'+label(e.from)+'」'+(e.branch?'沿“'+e.branch+'”分支':'')+e.arrow+e.to+'「'+label(e.to)+'」'+(!frame&&ids.includes(e.to)&&ids.indexOf(e.to)<ids.indexOf(e.from)?'，回线沿图外侧绕行':'')+'。');
+  if(!edges.length || edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to)))brief.push('按下方原始拓扑补齐连接，不在图中显示代码。',...lines);
+  if(main&&!frame){
+    const first=Array.from(nodes.values()).find(n=>!/初始化|开始|上电|配置|启动|结束/.test(n.label));
+    brief.push('本流程持续循环。将「结束」用于标注本轮处理的结束边界，下一轮沿外侧回线返回'+(first?'「'+first.label+'」':'主循环首个任务')+'。不重复上电初始化，不添加不存在的退出条件；已有同向回线只画一次。');
+  }
+  brief.push('逐条核对连线。各框间距一致，箭头对准边缘，分支标签靠近出口，禁止穿过节点或遮挡文字。');
+  return brief;
+}
+
+function contentBlocks(content,options={}) {
   const lines = cleanText(content, 300000).split('\n');
   const blocks = [];
   let paragraphLines = [];
+  let graphName = "";
   const flushParagraph = () => {
     const text = paragraphLines.join('').trim();
     splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph)));
@@ -431,7 +472,7 @@ function contentBlocks(content) {
         mermaidLines.push(lines[index].trimEnd());
         index += 1;
       }
-      if (mermaidLines.length) blocks.push(mermaidCodeParagraph(mermaidLines));
+      if (mermaidLines.length) blocks.push(mermaidCodeParagraph(options.wps ? drawingBrief(graphName||"程序流程图",mermaidLines) : mermaidLines));
       continue;
     }
     if (line.includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
@@ -465,7 +506,17 @@ function contentBlocks(content) {
     }
     if (/^【非正文/.test(line)) {
       flushParagraph();
-      blocks.push(annotationParagraph(line));
+      const number=line.match(/图\s*(\d+)\s*[-－—.]\s*(\d+)/);
+      const image=number&&options.images?.[number[1]+'-'+number[2]];
+      if (image&&/插图位置/.test(line)&&ImageRun) {
+        const width=Number(image.width),height=Number(image.height);
+        const scale=Math.min(1,(image.type==='png'?505:330)/width,(image.type==='png'?360:245)/height);
+        blocks.push(new Paragraph({alignment:AlignmentType.CENTER,keepNext:true,spacing:{before:120,after:100},children:[new ImageRun({type:image.type,data:image.data,transformation:{width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))},altText:{name:image.name||'电路图',title:line,description:image.credit||'项目资料'}})]}));
+        if(image.credit)options.credits?.add('图'+number[1]+'-'+number[2]+'　'+image.credit);
+      } else if(options.wps&&line.includes('Mermaid')){
+        graphName=line.replace(/^.*?[：:]\s*/,'').replace(/】$/,'');
+        blocks.push(annotationParagraph('【非正文·WPS 在线绘图提示　'+graphName+'】'));
+      } else blocks.push(annotationParagraph(line));
       continue;
     }
     if (/[=＝]/.test(line) && /[（(]\s*\d+\s*[-－—.]\s*\d+\s*[）)]\s*$/.test(line)) {
@@ -671,12 +722,12 @@ function documentStyles() {
         basedOn: 'Normal',
         next: 'Normal',
         quickFormat: true,
-        run: { font: FONT_BODY, size: 21, bold: true, color: '2F6757' },
-        paragraph: { alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO }, shading: { fill: 'EAF3EF' }, border: { top: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, bottom: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, left: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, right: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' } } },
+        run: { font: FONT_BODY, size: 21, bold: true, color: '985408' },
+        paragraph: { alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO }, shading: { fill: 'FFF1CB' }, border: { top: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, bottom: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, left: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, right: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' } } },
       },
       {
         id: 'ThesisMermaidCode',
-        name: 'Mermaid流程图代码',
+        name: 'WPS绘图说明',
         basedOn: 'Normal',
         next: 'Normal',
         quickFormat: true,
@@ -826,10 +877,11 @@ async function buildPaperDocx(input) {
   ];
 
   const bodyChildren = [];
+  const credits=new Set();
   data.chapters.forEach((chapter, index) => {
     const heading = /^第\s*\d+\s*章/.test(chapter.title) ? chapter.title : `第${chapter.id}章 ${chapter.title}`;
     bodyChildren.push(headingParagraph(heading, 1, { pageBreakBefore: index > 0 }));
-    bodyChildren.push(...contentBlocks(stripLeadingChapterHeading(chapter.content, chapter.id, chapter.title)));
+    bodyChildren.push(...contentBlocks(stripLeadingChapterHeading(chapter.content, chapter.id, chapter.title),{images:input.images,wps:input.wps,credits}));
   });
   if (data.references.length) {
     bodyChildren.push(headingParagraph('参考文献', 1, { pageBreakBefore: true }));
@@ -840,6 +892,10 @@ async function buildPaperDocx(input) {
     bodyChildren.push(bodyParagraph(data.acknowledgment));
   }
 
+  if(credits.size){
+    bodyChildren.push(headingParagraph('图片来源与许可',1,{pageBreakBefore:true}));
+    for(const entry of credits)bodyChildren.push(bodyParagraph(entry));
+  }
   const doc = new Document({
     creator: '单片机方案与论文工作台',
     lastModifiedBy: '单片机方案与论文工作台',

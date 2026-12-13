@@ -1,5 +1,5 @@
 const fs = require('node:fs');
-const JSZip = require('jszip');
+const JSZip = require('../vendor/jszip.min.js');
 
 async function inspect(input) {
   try {

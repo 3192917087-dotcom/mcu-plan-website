@@ -119,7 +119,7 @@ assert.equal(JSON.parse(messages[1].content).previousResult.functions.length, 7)
 assert.ok(messages[0].content.includes('空选择表示“不使用云平台”'));
 assert.ok(messages[0].content.includes('数量是参考目标'));
 assert.ok(messages[0].content.includes('10 kΩ'));
-assert.ok(messages[0].content.includes('人体检测类项目的默认器件为“TCRT5000'));
+assert.ok(messages[0].content.includes('不得把反射式避障模块写成热释电人体传感器'));
 assert.ok(messages[0].content.includes('APP与云平台都未选择'));
 assert.ok(messages[0].content.includes('点灯科技 Blinker'));
 

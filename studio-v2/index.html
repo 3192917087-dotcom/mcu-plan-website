@@ -3,10 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f6f8f7">
+  <meta name="theme-color" content="#102158">
   <title>雄鸡工作室｜单片机方案与论文</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="studio-mark.svg">
   <link rel="stylesheet" href="styles.css?v=20261118-2">
+  <link rel="stylesheet" href="workbench.css?v=20261213-2">
+  <link rel="stylesheet" href="intake.css?v=20261213-6">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳到主要内容</a>
@@ -14,24 +16,21 @@
     <div class="update-notice" id="update-notice" role="status" hidden><span>新版本已就绪，更新后可使用最新修复。</span><button class="button button-secondary" id="btn-update-app" type="button">保存并更新页面</button></div>
     <header class="topbar">
       <button class="brand" type="button" data-route="projects" aria-label="返回项目库">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 12h6M10 16h6"/></svg>
-        </span>
-        <span><strong>雄鸡工作室</strong><small>单片机方案与论文</small></span>
+        <img src="studio-mark.svg" width="38" height="38" aria-hidden="true" alt=""><span><strong>雄鸡工作室</strong><small>MCU STUDIO</small></span>
       </button>
 
       <nav class="main-nav" aria-label="主要功能">
         <button class="nav-item is-active" type="button" data-route="projects">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>项目</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>项目库</span>
         </button>
         <button class="nav-item" type="button" data-route="scheme">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4M12 11v10"/></svg><span>方案</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4M12 11v10"/></svg><span>方案设计</span>
         </button>
         <button class="nav-item" type="button" data-route="paper">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg><span>论文</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg><span>论文工作台</span>
         </button>
         <button class="nav-item" type="button" data-route="tools">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6a3 3 0 0 1 3 3v11a3 3 0 0 0-3-3H4zM20 5h-6a3 3 0 0 0-3 3v11a3 3 0 0 1 3-3h6z"/></svg><span>文献</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6a3 3 0 0 1 3 3v11a3 3 0 0 0-3-3H4zM20 5h-6a3 3 0 0 0-3 3v11a3 3 0 0 1 3-3h6z"/></svg><span>参考文献</span>
         </button>
       </nav>
 
@@ -59,12 +58,23 @@
 
     <main id="workspace-main" tabindex="-1">
       <section class="route-view is-active" id="view-projects" data-view="projects" aria-labelledby="projects-title">
-        <div class="page-head compact-head">
-          <div>
-            <p class="eyebrow">工作项目</p>
-            <h1 id="projects-title">从上次的位置继续</h1>
+        <section class="hero-board" aria-label="快速开始">
+          <div class="chip-art" aria-hidden="true"></div>
+          <div class="intro">
+            <div class="hero-kicker"><b></b> MCU STUDIO <i></i> 单片机毕业设计</div>
+            <h1 id="projects-title"><span>从设计方案，</span><span>到毕业论文<b>。</b></span></h1>
+            <p>把器件选型、程序分析、论文写作和图表整理放在同一个项目里。</p>
+            <div class="start-row">
+              <button class="button" type="button" data-launch="scheme"><svg viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5m-9 5v9"/></svg>新建方案</button>
+              <button class="button" type="button" data-launch="paper"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v6h5M9 13h6M9 17h4"/></svg>撰写论文</button>
+            </div>
           </div>
+        </section>
+        <div class="project-summary" id="project-summary" aria-live="polite"></div>
+        <div class="page-head library-tools">
+          <h2>项目库</h2>
           <div class="head-actions">
+            <label class="studio-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg><input type="search" id="studio-search" placeholder="搜索项目" aria-label="搜索项目"><kbd>/</kbd></label>
             <label class="button button-secondary" for="project-import-file">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg>导入项目
             </label>
@@ -75,12 +85,12 @@
           </div>
         </div>
 
-        <div class="project-summary" id="project-summary" aria-live="polite"></div>
+        <p id="no-matches" hidden>没有匹配的项目，试试题目里的其他词。</p>
         <div class="project-grid" id="project-grid"></div>
         <div class="empty-state" id="projects-empty" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/><path d="M12 10v6M9 13h6"/></svg>
-          <h2>还没有项目</h2>
-          <p>新建项目后，方案和论文可以分别使用。</p>
+          <h2>这里会保留你的工作进度</h2>
+          <p>项目保存在当前浏览器。换电脑前，请导出项目备份。</p>
           <button class="button button-primary" type="button" data-action="new-project">新建第一个项目</button>
         </div>
       </section>
@@ -88,7 +98,7 @@
       <section class="route-view" id="view-tools" data-view="tools" aria-labelledby="reference-tool-title">
         <div class="utility-page">
           <div class="page-head compact-head">
-            <div><p class="eyebrow">独立工具</p><h1 id="reference-tool-title">参考文献推荐</h1><p>可单独用于开题报告、任务书和论文，结果来自本地文献库。</p></div>
+            <div><p class="eyebrow">独立工具</p><h1 id="reference-tool-title">参考文献推荐</h1><p>从近五年的知网题录中按课题与器件筛选，可查看来源并复制题录。</p></div>
           </div>
           <div class="reference-workspace">
             <form class="reference-query-panel" id="standalone-reference-form">
@@ -97,9 +107,17 @@
               <label class="field" for="standalone-reference-notes"><span>补充关键词 <small>可选</small></span><textarea id="standalone-reference-notes" rows="5" placeholder="可填写器件、功能、研究方向或开题报告关键词"></textarea></label>
               <div class="reference-query-options">
                 <label class="field" for="standalone-reference-count"><span>推荐篇数</span><input id="standalone-reference-count" type="number" min="5" max="30" value="15"></label>
-                <div class="ratio-display" aria-label="中外文比例"><span>中外文比例</span><strong>中文 70% · 外文 30%</strong></div>
+                <div class="ratio-display"><span>筛选范围</span><strong>知网 · 近五年</strong></div>
               </div>
-              <button class="button button-primary button-large" id="btn-standalone-reference-search" type="submit">AI推荐文献</button>
+              <button class="button button-primary button-large" id="btn-standalone-reference-search" type="submit">推荐文献</button>
+              <details class="cnki-paste" id="standalone-import">
+                <summary>整理知网题录和摘要</summary>
+                <p>可粘贴多篇 RefWorks、EndNote、RIS，或在每条 GB/T 题录下一行粘贴摘要。</p>
+                <textarea id="standalone-paste" aria-label="待整理的知网题录" rows="6" placeholder="粘贴题录与摘要…"></textarea>
+                <p id="standalone-paste-info" role="status"></p>
+                <button type="button" class="button button-secondary" id="cnki-copy-pairs" disabled>复制题录和摘要</button>
+                <button type="button" class="button button-primary" id="cnki-send-pairs" disabled>加入当前论文</button>
+              </details>
               <p class="field-note" id="standalone-reference-library-status" role="status" aria-live="polite">正在读取文献库…</p>
             </form>
             <section class="reference-output-panel" aria-labelledby="standalone-reference-results-title">
@@ -131,16 +149,18 @@
 
           <div class="workspace-content">
             <div class="page-head">
-              <div><p class="eyebrow">方案设计</p><h1 id="scheme-title">快速确定制作方案</h1><p>只需题目，附加要求可以留空。</p></div>
+              <div><p class="eyebrow">方案设计</p><h1 id="scheme-title">设计制作方案</h1><p>优先选用常见成品模块，考虑制作成本和现场演示。</p></div>
+              <img class="board-strip" src="board-strip.svg" width="284" height="96" alt="">
             </div>
 
             <section class="step-panel is-active" id="scheme-input-panel" data-scheme-panel="input">
               <form id="scheme-form" class="focus-form">
                 <label class="field field-large" for="scheme-title-input"><span>项目题目 <b>必填</b></span><input id="scheme-title-input" name="scheme-title" required placeholder="例如：基于STM32的智能鱼缸控制系统"></label>
-                <label class="field" for="scheme-requirements"><span>附加要求 <small>可选，填写内容优先</small></span><textarea id="scheme-requirements" rows="6" placeholder="例如：必须使用STM32F103C8T6，需要手机远程查看；也可以填写客户提出的具体功能"></textarea></label>
+                <div class="example-line"><span>试试这些题目</span><button type="button" data-sample="智能温室控制系统">智能温室</button><button type="button" data-sample="智能宠物喂食器">宠物喂食器</button><button type="button" data-sample="智能停车管理系统">智能停车场</button></div>
+                <label class="field" for="scheme-requirements"><span>附加要求 <small>可选，填写内容优先</small></span><textarea id="scheme-requirements" rows="4" placeholder="例如：必须使用STM32F103C8T6，需要手机远程查看；也可以填写客户提出的具体功能"></textarea></label>
                 <fieldset class="field-group inline-options">
                   <legend>功能数量</legend>
-                  <label><input type="radio" name="scheme-count-mode" value="random" checked><span>根据题目随机确定</span></label>
+                  <label><input type="radio" name="scheme-count-mode" value="random" checked><span>根据题目和需求确定</span></label>
                   <label><input type="radio" name="scheme-count-mode" value="custom"><span>自定义数量</span></label>
                   <label class="count-field" id="scheme-count-wrap" hidden><span class="sr-only">功能数量</span><input id="scheme-count" type="number" min="3" max="20" value="8"></label>
                 </fieldset>
@@ -186,23 +206,29 @@
 
           <div class="workspace-content paper-content">
             <div class="page-head paper-head">
-              <div><p class="eyebrow">论文写作</p><h1 id="paper-title">准备论文资料</h1><p id="paper-step-description">题目必填，其他资料按实际情况提供。</p></div>
+              <div><p class="eyebrow">论文写作</p><h1 id="paper-title">准备论文资料</h1><p id="paper-step-description">填写题目即可开始。已有方案可以直接带入。</p></div>
               <div class="head-actions"><span class="save-status" id="project-save-status" role="status">资料自动保存在当前浏览器</span><button class="button button-secondary" id="btn-retry-save" type="button" hidden>重试保存</button><button class="button button-secondary" id="btn-backup-unsaved" type="button" hidden>导出本页备份</button><button class="button button-secondary draft-download" id="btn-download-draft-top" type="button" disabled>下载当前稿</button></div>
             </div>
 
             <section class="step-panel is-active" data-paper-panel="materials">
               <form id="paper-materials-form">
-                <section class="scheme-import-card" aria-labelledby="scheme-import-title">
-                  <div class="scheme-import-heading">
-                    <span class="scheme-import-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 12h6M10 16h4"/></svg></span>
-                    <div><span class="section-kicker">快捷填写</span><h2 id="scheme-import-title">导入已有方案</h2><p>复制题目、器件和功能，导入后仍可修改。</p></div>
+                <section class="intake-card" aria-labelledby="basics-heading">
+                  <div class="intake-heading">
+                    <h2 id="basics-heading">课题信息</h2>
+                    <button type="button" class="intake-link" id="toggle-import" aria-controls="intake-import" aria-expanded="false">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12V7zM14 2v6h5M12 11v7m-3-3 3 3 3-3"/></svg>从已有方案填入
+                    </button>
                   </div>
-                  <div class="scheme-import-actions">
+                  <section id="intake-import" aria-label="导入方案" hidden>
+                    <div class="import-switch"><button type="button" data-import-choice="saved" aria-pressed="true">项目库方案</button><button type="button" data-import-choice="external" aria-pressed="false">粘贴或上传方案</button></div>
+                    <div data-import-box="saved">
+                      <div class="scheme-import-actions">
                     <label class="field" for="paper-scheme-source"><span class="sr-only">选择已生成方案</span><select id="paper-scheme-source" aria-describedby="paper-scheme-import-note"></select></label>
                     <button class="button button-secondary" id="btn-import-scheme" type="button">导入所选方案</button>
                   </div>
                   <small id="paper-scheme-import-note">没有方案时可直接在下方填写。</small>
-                  <div class="scheme-source-divider"><span>或粘贴、导入外部方案</span></div>
+                  </div>
+                    <div data-import-box="external" hidden>
                   <div class="scheme-source-input">
                     <label class="field" for="paper-scheme-text"><span>方案文本</span><textarea id="paper-scheme-text" rows="5" placeholder="粘贴题目、器件、功能或完整设计方案"></textarea></label>
                     <div class="scheme-file-actions">
@@ -212,64 +238,66 @@
                       <button class="button button-primary" id="btn-analyze-scheme-source" type="button">AI分析并填入资料</button>
                     </div>
                   </div>
+                    </div>
+                  </section>
+                  <div class="field-grid basics-grid">
+                    <label class="field field-large" for="paper-title-input"><span>论文题目 <b>必填</b></span><input id="paper-title-input" required placeholder="输入完整论文题目"></label>
+                    <label class="field target-length-field" for="paper-target-chars"><span>正文字数</span><input id="paper-target-chars" type="number" inputmode="numeric" min="3000" step="100" value="15000" aria-describedby="paper-target-chars-help"><small id="paper-target-chars-help">允许浮动 5%<span class="sr-only">，图表、标题、公式和绘图提示不计入。</span></small></label>
+                  </div>
+                  <div class="field-grid parts-grid">
+                    <label class="field" for="paper-devices"><span>器件清单 <small>选填</small></span><textarea id="paper-devices" rows="3" placeholder="每行一个，例如：STM32F103C8T6（主控）"></textarea></label>
+                    <label class="field" for="paper-functions"><span>功能要求 <small>选填</small></span><textarea id="paper-functions" rows="3" placeholder="每行一项功能"></textarea></label>
+                  </div>
                 </section>
-
-                <div class="form-section essential-section">
-                  <div class="section-title"><span>必填</span><h2>论文题目</h2></div>
-                  <div class="field-grid title-target-grid">
-                    <label class="field field-large" for="paper-title-input"><span class="sr-only">论文题目</span><input id="paper-title-input" required placeholder="输入完整论文题目"></label>
-                    <label class="field target-length-field" for="paper-target-chars"><span>正文目标字数</span><input id="paper-target-chars" type="number" inputmode="numeric" min="15000" max="40000" step="1000" value="15000" aria-describedby="paper-target-chars-help"><small id="paper-target-chars-help">最低15000字；标题、表格、图位和Mermaid代码不计入系统有效字数</small></label>
-                  </div>
-                </div>
-
-                <div class="form-section">
-                  <div class="section-title"><span>建议填写</span><h2>器件与功能</h2><p>不了解的内容可以留空，下一步会结合题目补全建议。</p></div>
-                  <div class="field-grid">
-                    <label class="field" for="paper-devices"><span>器件清单</span><textarea id="paper-devices" rows="6" placeholder="每行一个，例如：STM32F103C8T6（主控）"></textarea></label>
-                    <label class="field" for="paper-functions"><span>功能要求</span><textarea id="paper-functions" rows="6" placeholder="每行一项功能"></textarea></label>
-                  </div>
-                </div>
-
-                <details class="advanced-section" id="paper-advanced-section">
-                  <summary><span>补充资料</span><small id="paper-materials-summary">程序、原理图、参考目录等，按需提供</small><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg></summary>
-                  <div class="advanced-content field-grid">
-                    <div class="field field-wide">
-                      <span>程序文件 <small>从一个文件夹添加后，可再次打开其他文件夹继续添加</small></span>
-                      <label class="file-drop" for="paper-code-folder"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6l2 2h8v12H4z"/><path d="M12 10v6M9 13h6"/></svg><strong>选择需要分析的程序文件</strong><small id="code-file-summary">尚未选择，可分多次追加</small></label>
+                <section class="intake-card file-area" aria-labelledby="upload-heading">
+                  <div class="intake-heading"><h2 id="upload-heading">设计资料 <small>按需提供</small></h2><span id="paper-materials-summary"></span></div>
+                  <div class="intake-files">
+                    <div>
+                      <label for="paper-schematic-file" class="file-tile schematic-tile">
+                        <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3m-6 12v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3M10 10h4v4h-4z"/></svg>
+                        <span><strong>原理图 PDF</strong><small>识别引脚，裁出电路</small></span>
+                      </label>
+                      <input class="sr-only" id="paper-schematic-file" type="file" multiple accept="application/pdf,.pdf">
+                      <small id="schematic-file-summary">支持多份 PDF</small>
+                    </div>
+                    <div>
+                      <label for="paper-project-folder" class="file-tile program-tile">
+                        <svg viewBox="0 0 24 24"><path d="M3 6V5h7l2 2h9v12H3zM10 11l-2 2 2 2m4-4 2 2-2 2"/></svg>
+                        <span><strong>程序文件夹</strong><small>分析主程序与控制逻辑</small></span>
+                      </label>
+                      <input class="sr-only" id="paper-project-folder" type="file" multiple webkitdirectory directory>
+                      <label class="intake-link auxiliary" for="paper-code-folder">选择单个或多个文件</label>
                       <input class="sr-only" id="paper-code-folder" type="file" multiple accept=".c,.h,.cc,.cpp,.cxx,.hh,.hpp,.hxx,.ino,.pde,.s,.asm,.a51,.src,.inc,.py,.ld,.lds,.ioc,.cfg,.conf,.ini,.json,.yaml,.yml,.toml,.dts,.overlay,.kconfig,.mk,.cmake,.txt,.uvprojx,.uvoptx,.ewp,text/plain">
+                    </div>
+                    <div>
+                      <label for="paper-outline-file" class="file-tile outline-tile">
+                        <svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-6 4h6m-6 4h6"/></svg>
+                        <span><strong>学校目录</strong><small>图片、Word、PDF 或文本</small></span>
+                      </label>
+                      <input class="sr-only" id="paper-outline-file" type="file" multiple accept=".docx,.txt,.md,.pdf,.png,.jpg,.jpeg,.webp,.bmp,image/png,image/jpeg,image/webp,image/bmp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                      <button class="intake-link auxiliary" type="button" id="edit-outline">直接粘贴目录</button>
+                    </div>
+                  </div>
+                  <p id="schematic-import-status" role="status" class="material-import-status" hidden></p>
+                  <div id="schematic-file-list" class="selected-file-list" aria-live="polite"></div>
+                  <div id="circuit-previews" hidden></div>
+                  <textarea class="sr-only" id="paper-schematic-text" aria-label="原理图提取文字"></textarea>
+                  <details id="uploaded-program" class="upload-details" hidden>
+                    <summary id="code-file-summary">查看程序文件</summary>
+                    <div>
                       <div class="material-actions"><label class="sr-only" for="code-file-search">查找已添加的程序文件</label><input id="code-file-search" type="search" placeholder="查找已添加的文件" aria-controls="code-file-list"></div>
                       <p class="material-import-status" id="code-import-status" role="status" hidden></p>
                       <div id="code-file-list" class="selected-file-list" aria-live="polite"></div>
                     </div>
-                    <div class="field field-wide">
-                      <span>任务书或开题报告 <small>可选，仅提取课题背景、研究方向和设计约束，不把其中功能覆盖方案</small></span>
-                      <label class="file-drop file-drop-compact" for="paper-source-file"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg><strong>导入背景资料</strong><small id="source-file-summary">支持 DOCX、TXT、MD；旧版DOC请先用WPS另存为DOCX</small></label>
-                      <input class="sr-only" id="paper-source-file" type="file" accept=".docx,.txt,.md,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
-                      <div class="compact-file-actions"><button class="button button-secondary" id="btn-clear-source-file" type="button" disabled>清除背景资料</button></div>
-                    </div>
-                    <div class="field field-wide">
-                      <span>PDF原理图 <small>先提取可读文字，再由AI整理器件和引脚；扫描图需先转为可复制文字</small></span>
-                      <label class="file-drop file-drop-compact" for="paper-schematic-file"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 13h6M9 17h6"/></svg><strong>添加PDF原理图（可多选）</strong><small id="schematic-file-summary">尚未选择，可分多次追加</small></label>
-                      <input class="sr-only" id="paper-schematic-file" type="file" multiple accept="application/pdf,.pdf">
-                      <p class="material-import-status" id="schematic-import-status" role="status" hidden></p>
-                      <div id="schematic-file-list" class="selected-file-list" aria-live="polite"></div>
-                      <textarea class="sr-only" id="paper-schematic-text" aria-label="原理图提取文字"></textarea>
-                    </div>
-                    <div class="field field-wide board-topology-field">
-                      <label for="paper-topology"><span>项目结构 <small>普通题目保持自动；多张原理图或多套程序可选择多板项目</small></span></label>
-                      <select id="paper-topology">
-                        <option value="auto">AI自动判断</option>
-                        <option value="single">单板项目</option>
-                        <option value="multi">多板项目（主板/从板等）</option>
-                      </select>
-                      <small>AI会依据原理图文件名、主控型号、程序路径和通信关系归类；分析后可在下一步核对每块板。</small>
-                    </div>
+                  </details>
+                  <details class="upload-details" id="uploaded-outline" hidden>
+                    <summary>查看或修改参考目录</summary>
                     <div class="field field-wide outline-reference-field">
                       <label for="paper-outline-reference">参考目录 <small>可选，保留学校目录的章节安排和内容方向</small></label>
-                      <textarea id="paper-outline-reference" class="outline-import-text" rows="10" spellcheck="false" placeholder="粘贴目录或导入文件，AI解读后的目录直接显示在这里，可使用或修改。未提供时使用默认六章目录。"></textarea>
+                      <textarea id="paper-outline-reference" class="outline-import-text" rows="6" spellcheck="false" placeholder="粘贴目录或导入文件，AI解读后的目录直接显示在这里，可使用或修改。未提供时使用默认六章目录。"></textarea>
                       <div class="scheme-file-actions compact-file-actions">
-                        <label class="button button-secondary" for="paper-outline-file">导入目录文件</label>
-                        <input class="sr-only" id="paper-outline-file" type="file" multiple accept=".docx,.txt,.md,.pdf,.png,.jpg,.jpeg,.webp,.bmp,image/png,image/jpeg,image/webp,image/bmp,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+
+
                         <button type="button" class="button button-secondary" id="btn-analyze-outline-reference">AI解读目录</button>
                         <button type="button" class="button button-secondary" id="btn-cancel-outline-reference" hidden>取消</button>
                         <small id="outline-file-summary">支持图片、DOCX、PDF、TXT、MD，可多选</small>
@@ -278,17 +306,28 @@
                       <ul id="outline-import-issues" class="outline-import-issues" hidden></ul>
                       <button type="button" class="button button-primary" id="btn-confirm-outline-reference" hidden>直接使用此目录</button>
                     </div>
-                    <label class="reference-use-option" for="paper-use-references">
+                  </details>
+                </section>
+                <div class="intake-extras">
+                  <details id="paper-advanced-section">
+                    <summary><strong>参考文献</strong><span id="intake-ref-state">自动推荐</span></summary>
+                    <div class="fold-body">
+                      <label class="reference-use-option" for="paper-use-references">
                       <input id="paper-use-references" type="checkbox" checked>
-                      <span><strong>AI写作时使用参考文献</strong><small>开启后，文献留空时自动匹配；关闭则正文和文末均不引用。</small></span>
+                      <span><strong>在论文中引用文献</strong><small>开启后，文献留空时自动匹配；关闭则正文和文末均不引用。</small></span>
                     </label>
                     <div class="field field-wide reference-field" id="reference-field">
                       <span>参考文献 <small>已有文献可继续填写，编号会按正文首次引用顺序同步</small></span>
-                      <textarea id="paper-references" rows="8" placeholder="[1] 作者. 题名[J]. 期刊名, 年, 卷(期): 页码.&#10;[2] 作者. 题名[D]. 城市: 学位授予单位, 年."></textarea>
-                      <div class="reference-actions">
+                      <textarea id="paper-references" rows="4" placeholder="[1] 作者. 题名[J]. 期刊名, 年, 卷(期): 页码.&#10;[2] 作者. 题名[D]. 城市: 学位授予单位, 年."></textarea>
+                      <details class="cnki-paste"><summary>粘贴知网题录和摘要</summary>
+                        <p>支持知网导出的 Refworks、EndNote，或将参考文献与“摘要”分行粘贴。可一次导入多篇。</p>
+                        <textarea id="cnki-paste-text" rows="6" aria-label="知网题录和摘要" placeholder="[1] 作者. 论文题名[J]. 期刊, 年, 卷(期): 页码.&#10;摘要：在这里粘贴这篇论文的摘要"></textarea>
+                        <button type="button" class="button button-secondary" id="cnki-import">合并到参考文献</button>
+                        <span id="cnki-import-state" role="status"></span>
+                      </details><div class="reference-actions">
                         <label class="reference-count-field" for="paper-reference-count"><span>篇数</span><input id="paper-reference-count" type="number" min="5" max="30" value="15"></label>
-                        <button class="button button-secondary" id="btn-recommend-references" type="button">AI推荐文献</button>
-                        <span class="ratio-note">中文70% · 外文30%</span>
+                        <button class="button button-secondary" id="btn-recommend-references" type="button">推荐文献</button>
+                        <span class="ratio-note">优先匹配相关文献</span>
                         <span id="reference-library-status" role="status" aria-live="polite">文献库已就绪</span>
                       </div>
                       <section class="reference-recommendations" id="reference-recommendations" aria-labelledby="reference-recommendations-title" hidden>
@@ -297,22 +336,48 @@
                         <footer><button class="button button-secondary" id="btn-clear-reference-recommendations" type="button">收起结果</button><button class="button button-primary" id="btn-apply-reference-recommendations" type="button">加入参考文献</button></footer>
                       </section>
                     </div>
-                    <label class="field" for="paper-test-info"><span>测试记录</span><textarea id="paper-test-info" rows="5" placeholder="已有测试数据、操作步骤或测试条件"></textarea></label>
-                    <label class="field" for="paper-tools"><span>调试工具 <small>分析器件后自动补充对应编译与配置软件</small></span><textarea id="paper-tools" rows="5" placeholder="例如：Keil 5、STM32CubeMX、示波器、万用表、串口助手"></textarea></label>
-                    <label class="field" for="paper-photo-notes"><span>实物与照片说明</span><textarea id="paper-photo-notes" rows="4" placeholder="已有实物图、需要预留的展示图"></textarea></label>
-                    <label class="field" for="paper-source-notes"><span>其他说明</span><textarea id="paper-source-notes" rows="4" placeholder="可手动补充课题背景、研究方向、学校要求或实际制作情况"></textarea></label>
-                  </div>
-                </details>
-
-                <div class="form-footer"><span class="inline-task-status" id="hardware-analysis-status" role="status" aria-live="polite">等待分析</span><button class="button button-primary button-large" type="submit">下一步：分析器件</button></div>
+                    </div>
+                  </details>
+                  <details id="test-inputs">
+                    <summary><strong>实物与测试</strong><span>有记录时填写</span></summary>
+                    <div class="fold-body field-grid">
+                      <label class="field" for="paper-test-info"><span>测试记录</span><textarea id="paper-test-info" rows="5" placeholder="已有测试数据、操作步骤或测试条件"></textarea></label>
+                      <label class="field" for="paper-photo-notes"><span>实物与照片说明</span><textarea id="paper-photo-notes" rows="4" placeholder="已有实物图、需要预留的展示图"></textarea></label>
+                    </div>
+                  </details>
+                  <details id="extra-inputs">
+                    <summary><strong>其他要求</strong><span>任务书、板卡、工具与补充说明</span></summary>
+                    <div class="fold-body field-grid">
+                      <div class="field field-wide">
+                        <span>任务书或开题报告 <small>可选，仅提取课题背景、研究方向和设计约束，不把其中功能覆盖方案</small></span>
+                      <label class="file-drop file-drop-compact" for="paper-source-file"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg><strong>导入背景资料</strong><small id="source-file-summary">支持 DOCX、TXT、MD；旧版DOC请先用WPS另存为DOCX</small></label>
+                      <input class="sr-only" id="paper-source-file" type="file" accept=".docx,.txt,.md,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+                      <div class="compact-file-actions"><button class="button button-secondary" id="btn-clear-source-file" type="button" disabled>清除背景资料</button></div>
+                    </div>
+                      <div class="field field-wide board-topology-field">
+                      <label for="paper-topology"><span>项目结构 <small>普通题目保持自动；多张原理图或多套程序可选择多板项目</small></span></label>
+                      <select id="paper-topology">
+                        <option value="auto">AI自动判断</option>
+                        <option value="single">单板项目</option>
+                        <option value="multi">多板项目（主板/从板等）</option>
+                      </select>
+                      <small>AI会依据原理图文件名、主控型号、程序路径和通信关系归类；分析后可在下一步核对每块板。</small>
+                    </div>
+                      <label class="field" for="paper-tools"><span>调试工具 <small>分析器件后自动补充对应编译与配置软件</small></span><textarea id="paper-tools" rows="5" placeholder="例如：Keil 5、STM32CubeMX、示波器、万用表、串口助手"></textarea></label>
+                      <label class="field" for="paper-source-notes"><span>其他说明</span><textarea id="paper-source-notes" rows="4" placeholder="可手动补充课题背景、研究方向、学校要求或实际制作情况"></textarea></label>
+                    </div>
+                  </details>
+                </div>
+                <div class="form-footer"><span class="inline-task-status" id="hardware-analysis-status" role="status" aria-live="polite">题目必填，其他资料可按需添加</span><button class="button button-primary button-large" type="submit">分析器件与引脚 →</button></div>
               </form>
             </section>
 
             <section class="step-panel" data-paper-panel="pins">
               <div class="result-toolbar">
-                <div><span class="status-badge" id="pin-status">等待分析</span><h2>确认器件并选择引脚</h2><p>系统按器件通信方式给出可选引脚，逐项确认即可。</p></div>
+                <div><span class="status-badge" id="pin-status">等待分析</span><h2>确认器件并选择引脚</h2><p>请对照原理图和程序逐项核对引脚，再确认生成论文。</p></div>
                 <button class="button button-secondary" id="btn-reanalyze-pins" type="button">重新分析</button>
               </div>
+              <p id="model-changes" role="status" hidden></p>
               <div class="fact-strip" id="hardware-fact-strip"></div>
               <div class="board-summary" id="board-summary" aria-live="polite"></div>
               <div class="conflict-summary" id="pin-conflict-summary" hidden></div>
@@ -339,6 +404,7 @@
 
               <div class="quality-panel" id="quality-panel" hidden>
                 <header><h3>最终稿检查结果</h3><span id="quality-summary" role="status" aria-live="polite" aria-atomic="true"></span></header>
+                <div id="quality-filters" role="group" aria-label="筛选检查结果" hidden></div>
                 <div id="quality-issues"></div>
               </div>
 
@@ -376,12 +442,24 @@
   <dialog class="dialog settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
       <header><div><p class="eyebrow">生成服务</p><h2 id="settings-title">API设置</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="关闭"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
-      <p class="settings-intro">首次使用请填写API。设置只保存在当前浏览器，更换厂家时会自动带入常用地址和模型。</p>
+      <p class="settings-intro">填入 DeepSeek API Key 即可开始。密钥保存在本机浏览器。</p>
       <div class="custom-api-fields" id="custom-api-fields">
+        <label class="field" for="deepseek-mode"><span>生成模型</span>
+          <select id="deepseek-mode">
+            <option value="flash" selected>DeepSeek V4.1 Flash（默认）</option>
+            <option value="mixed">Flash 写作，Pro 推理</option>
+            <option value="pro">DeepSeek V4 Pro</option>
+            <option value="custom">自定义接口与模型</option>
+          </select>
+          <small id="deepseek-hint">复杂任务自动开启思考，长章节分段保存。原理图在本机裁图，分析引脚时仅读取图纸文字和程序资料。</small>
+        </label>
+        <label class="field" for="api-key"><span>API Key</span><span class="secret-input"><input id="api-key" type="password" autocomplete="off" required placeholder="sk-..."><button id="btn-toggle-api-key" type="button" aria-label="显示API Key">显示</button></span></label>
+        <details id="provider-options"><summary>高级设置</summary>
         <label class="field" for="api-provider"><span>厂家</span><select id="api-provider" required><option value="deepseek">DeepSeek</option><option value="zhipu">智谱GLM</option><option value="moonshot">Kimi / Moonshot</option><option value="openai">OpenAI</option><option value="newapi9898">9898.ai 中转站（GPT）</option><option value="compatible">其他兼容接口</option></select></label>
         <label class="field" for="api-url"><span>API地址</span><input id="api-url" type="url" required placeholder="https://.../v1 或完整 chat/completions 地址"><small>中转站请选择“其他兼容接口”，填写服务商提供的地址。</small></label>
-        <label class="field" for="api-key"><span>API Key</span><span class="secret-input"><input id="api-key" type="password" autocomplete="off" required placeholder="sk-..."><button id="btn-toggle-api-key" type="button" aria-label="显示API Key">显示</button></span></label>
-        <div class="field-grid"><label class="field" for="api-chat-model"><span>写作模型</span><input id="api-chat-model" required><small>9898.ai当前可尝试 gpt-5.5，也可改为后台实际模型名。</small></label><label class="field" for="api-reasoning-model"><span>推理模型</span><input id="api-reasoning-model" required><small>不确定时可与写作模型相同。</small></label></div>
+        <div class="field-grid"><label class="field" for="api-chat-model"><span>写作模型</span><input id="api-chat-model" required><small>用于正文、摘要和方案。</small></label><label class="field" for="api-reasoning-model"><span>推理模型</span><input id="api-reasoning-model" required><small>用于引脚分析、目录规划和复核。</small></label></div>
+        <label class="optional-motto"><input type="checkbox" id="api-motto">允许定期调用模型更新首页寄语（消耗额度）</label>
+        </details>
       </div>
       <div class="api-test-row"><span id="api-test-status">尚未测试</span><button class="button button-secondary" id="btn-test-api" type="button">测试连接</button></div>
       <footer><button class="button button-secondary" type="button" data-close-dialog>取消</button><button class="button button-primary" type="submit">保存设置</button></footer>
@@ -396,12 +474,16 @@
     <b id="screen-notice-progress">0%</b>
   </div>
 
-  <script src="github-config.js?v=20260824-1"></script>
+  <dialog id="circuit-dialog" aria-labelledby="circuit-name">
+    <header><strong id="circuit-name"></strong><button id="close-circuit" class="button button-secondary" type="button">关闭</button></header>
+    <img id="large-circuit" alt="原理图局部预览">
+  </dialog>
+  <script src="github-config.js?v=20261213-6"></script>
   <script src="vendor/mammoth.browser.min.js"></script>
   <script src="vendor/pdf.min.js"></script>
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
-  <script src="docx-export.js?v=20260901-3"></script>
-  <script type="module" src="app.js?v=20261118-4"></script>
+  <script src="docx-export.js?v=20261213-2"></script>
+  <script type="module" src="app.js?v=20261213-6"></script>
 </body>
 </html>

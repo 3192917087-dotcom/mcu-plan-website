@@ -1,3 +1,4 @@
+import {resolveAiProfile} from '../ai-runtime.js';
 import { hasChapterRole, chapterProgressLabel, activeChapterRecords, synchronizePaperOrganization } from '../outline-policy.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -12,7 +13,7 @@ function extract(name, next) {
   return source.slice(start, end);
 }
 function context(additions) {
-  return vm.createContext({hasChapterRole,chapterProgressLabel,activeChapterRecords,synchronizePaperOrganization, structuredClone, clone: structuredClone, nowIso: () => 'test-time', unique: values => [...new Set(values)],
+  return vm.createContext({resolveAiProfile,paperApiConfig:()=>({chatModel:"test-model"}),hasChapterRole,chapterProgressLabel,activeChapterRecords,synchronizePaperOrganization, structuredClone, clone: structuredClone, nowIso: () => 'test-time', unique: values => [...new Set(values)],
     Prompts: { chapterResponsibilities: () => '', buildChapterMessages: () => [], buildAuditMessages: p => [{ content: JSON.stringify(p.paper.chapters) }] },
     normalizeChapterText: text => text, countBodyChars: text => text.length, completedDigest: () => '',
     synchronizeArtifactPresentation: text => text, saveGenerationCheckpoint: async () => {},
@@ -94,11 +95,11 @@ let passed = 0;
   assert.equal(project.paper.materials.referencesText, '[1] a\n[2] b'); passed++;
 }
 
-// K3 uses exact local patches in the actual repair path instead of full-chapter requests.
-{
+// Both providers can target a small repair without rewriting the chapter.
+for (const model of ['kimi-k3','deepseek-v4-pro']) {
   let patches = 0;
   const project = { paper: { chapters: { '4': { content: '原文'.repeat(500) } }, factSheet: {}, artifacts: [], quality: {} } };
-  const sandbox = context({ project, isKimiWorkflow: () => true,
+  const sandbox = context({ project, isKimiWorkflow: () => model==='kimi-k3', paperApiConfig:()=>({chatModel:model}),
     requestKimiChapterRepair: async () => { patches++; return '修好正文'.repeat(300); },
     localQualityIssues: () => [], callAi: () => { throw new Error('不应整章重写'); } });
   vm.runInContext(extract('repairChapterBlockingIssues', 'async function autoRepairImportantQuality'), sandbox);

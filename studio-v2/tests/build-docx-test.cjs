@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const JSZip = require('jszip');
+const JSZip = require('../vendor/jszip.min.js');
 
 globalThis.docx = require('../vendor/docx.umd.js');
 require('../docx-export.js');

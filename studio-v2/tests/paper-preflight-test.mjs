@@ -1,3 +1,4 @@
+import {resolveAiProfile} from '../ai-runtime.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
@@ -129,18 +130,18 @@ let passed = 0;
 }
 // An auxiliary AI understanding failure uses the full confirmed facts, not an
 // exception that aborts thesis generation or a fabricated understanding.
-{
+for (const model of ['kimi-k3','deepseek-v4-pro']) {
   const p = fixture(); const controller = new AbortController();
   const ctx = vm.createContext({ project:p, inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief,
-    isKimiWorkflow: () => true, paperApiConfig: () => ({chatModel:'kimi-k3'}), AI_SCHEMAS:{brief:{}},
+    shareWritingBrief: () => true, resolveAiProfile, paperApiConfig: () => ({chatModel:model}), AI_SCHEMAS:{brief:{}},
     saveGenerationCheckpoint: async () => {}, nowIso: () => 'test-time', signal:controller.signal,
     callAi: async () => { throw new Error('transient failure'); } });
-  vm.runInContext(extract('prepareKimiWritingBrief', 'async function requestKimiChapterRepair'), ctx);
-  await vm.runInContext('prepareKimiWritingBrief(signal)', ctx);
+  vm.runInContext(extract('prepareWritingBrief', 'async function requestKimiChapterRepair'), ctx);
+  await vm.runInContext('prepareWritingBrief(signal)', ctx);
   assert.equal(p.paper.writingBrief.source, 'confirmed-facts');
   assert.deepEqual(validateKimiBrief(p.paper.writingBrief.content, p.paper.factSheet), []);
   assert.deepEqual(p.paper.writingBrief.content.sourceObservations, []);
   controller.abort(new DOMException('用户暂停', 'AbortError')); p.paper.writingBrief = {};
-  await assert.rejects(vm.runInContext('prepareKimiWritingBrief(signal)', ctx)); passed++;
+  await assert.rejects(vm.runInContext('prepareWritingBrief(signal)', ctx)); passed++;
 }
 console.log(JSON.stringify({ scenarios: passed, result: 'passed' }));

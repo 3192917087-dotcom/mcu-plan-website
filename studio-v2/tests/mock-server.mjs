@@ -7,6 +7,7 @@ const port = Number(process.argv[2] || 8767);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const mime = {
+  '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp':'image/webp', '.wasm':'application/wasm',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 };
@@ -37,6 +38,13 @@ function frontMatterResponse() {
 function mockResponse(messages) {
   const system = String(messages.find(item => item.role === 'system')?.content || '');
   const user = String(messages.findLast(item => item.role === 'user')?.content || '');
+  if (system.includes('一次性理解单片机项目资料')) {
+    const facts = JSON.parse(user).confirmedFacts;
+    return JSON.stringify({ overview: '模拟项目资料', functionCoverage: facts.functions.map(f => ({
+      functionId: f.id, implementation: f.name || f.id, softwareFocus: '条件分支', testFocus: '观察输出',
+    })), sourceObservations: [], uncertainties: [] });
+  }
+  if (system.includes('章节的局部修复编辑')) return JSON.stringify({ summary: '模拟局部修复', patches: [] });
   if (system.includes('参考文献筛选员')) {
     let parsed = {};
     try { parsed = JSON.parse(user); } catch {}
@@ -149,7 +157,7 @@ function mockResponse(messages) {
 
 async function handleStatic(request, response) {
   const requested = new URL(request.url, `http://127.0.0.1:${port}`).pathname;
-  const relative = requested === '/' ? 'studio-v2/index.html' : decodeURIComponent(requested).replace(/^\/+/, '');
+  const relative = decodeURIComponent(requested).replace(/^\/+/, '');
   const target = path.resolve(root, relative);
   if (!target.startsWith(root)) throw new Error('invalid path');
   const info = await stat(target);

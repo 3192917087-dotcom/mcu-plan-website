@@ -19,7 +19,9 @@ let passed = 0;
 {
   const nodes = new Map();
   const $ = id => {
-    if (!nodes.has(id)) nodes.set(id, { textContent: '', innerHTML: '', hidden: false });
+    if (!nodes.has(id)) nodes.set(id, { textContent: '', innerHTML: '', hidden: false,
+      dataset: {}, buttons: [], replaceChildren() { this.buttons = []; }, append(button) { this.buttons.push(button); },
+    });
     return nodes.get(id);
   };
   const project = { id: 'p1', factRevision: 'f1', paper: {
@@ -30,7 +32,8 @@ let passed = 0;
     ] },
   } };
   let scans = 0;
-  const sandbox = vm.createContext({ project, inputStamp, mergeFinalQualityIssues, QUALITY_ENGINE_VERSION: 2,
+  const document = { createElement: () => ({setAttribute(){}, addEventListener(name, fn){ this[name]=fn; }}) };
+  const sandbox = vm.createContext({ document, project, inputStamp, mergeFinalQualityIssues, QUALITY_ENGINE_VERSION: 2,
     desiredBodyChars: () => 15000, totalBodyChars: () => 15500, nowIso: () => 'new-time', $, escapeHtml: String,
     localQualityIssues: () => { scans++; return project.paper.chapters[3].content.includes('存在问题')
       ? [{ chapterId: '3', severity: 'blocking', message: '当前仍未解决的问题' }] : []; },
@@ -41,6 +44,10 @@ let passed = 0;
   assert.match($('quality-issues').innerHTML, /待确认的测试提醒/);
   assert.doesNotMatch($('quality-issues').innerHTML, /历史问题|已修复/);
   assert.match($('quality-summary').textContent, /1项重点问题和1项提醒/);
+  $('quality-filters').buttons.find(item => item.textContent.startsWith('重点问题')).click();
+  assert.match($('quality-issues').innerHTML,/当前仍未解决的问题/);
+  assert.doesNotMatch($('quality-issues').innerHTML,/待确认的测试提醒/);
+  $('quality-filters').buttons[0].click();
   vm.runInContext('renderQuality()', sandbox);
   assert.equal(scans, 1, '相同稿件无需重复扫描');
   project.paper.chapters[3].content = '问题已修复';

@@ -1,17 +1,24 @@
+import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261213-6';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261213-6';
+import { mountIntake, showCircuitPreviews } from './intake.js?v=20261213-6';
+import {shouldReadProgram, templateMode} from './program-reader.js?v=20261213-6';
+import {paperImages,readCircuitPage} from './paper-media.js?v=20261213-6';
+import {citationKey,readCnkiPaste,citationOutsideReview} from './reference-reader.js?v=20261213-2';
+import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261118-4';
-import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261018-3';
-import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261019-2';
+import * as Prompts from './prompts.js?v=20261213-6';
+import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261213-2';
+import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, paperMaterialPreflight } from './paper-preflight.js?v=20261118-2';
 import { buildSchemePolicy, schemeResultIssues } from './scheme-policy.js?v=20261118-4';
-import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261017-1';
+import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261118-1';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261018-3';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261213-6';
 import { allPins, compatiblePins, validateMappings } from './pin-data.js?v=20260830-1';
-import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady } from './reference-catalog.js';
-import * as Rules from '../studio-next/rules.js?v=20260927-2';
+import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261213-2';
+import * as Rules from './rules.js?v=20261213-2';
 import {
   FIGURE_ARTIFACT_TYPES,
   TABLE_ARTIFACT_TYPES,
@@ -22,7 +29,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261118-4';
+const APP_VERSION = '20261213-6';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -37,8 +44,8 @@ const MOTIVATION_REFRESH_MIN_MS = 90 * 1000;
 const MOTIVATION_REFRESH_MAX_MS = 4 * 60 * 1000;
 const MOTIVATION_SCHEDULE_VERSION = 2;
 const MOTIVATION_AI_INTERVAL = 4;
-const MIN_BODY_CHARS = 15000;
-const QUALITY_ENGINE_VERSION = 4;
+const DEFAULT_BODY_CHARS = 15000;
+const QUALITY_ENGINE_VERSION = 6;
 const MAX_PROGRAM_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_PROGRAM_TOTAL_CHARS = 240000;
 const PROGRAM_FILE_EXTENSIONS = new Set([
@@ -50,11 +57,11 @@ const DEFAULT_API = Object.freeze({
   provider: 'deepseek',
   apiUrl: String(PAGE_CONFIG.apiUrl || 'https://api.deepseek.com/chat/completions'),
   apiKey: '',
-  chatModel: String(PAGE_CONFIG.chatModel || 'deepseek-v4-pro'),
-  reasoningModel: String(PAGE_CONFIG.reasoningModel || PAGE_CONFIG.chatModel || 'deepseek-v4-pro'),
+  chatModel: String(PAGE_CONFIG.chatModel || 'deepseek-flash'),
+  reasoningModel: String(PAGE_CONFIG.reasoningModel || PAGE_CONFIG.chatModel || 'deepseek-flash'),
 });
 const API_PRESETS = Object.freeze({
-  deepseek: { apiUrl: 'https://api.deepseek.com/chat/completions', chatModel: 'deepseek-v4-pro', reasoningModel: 'deepseek-v4-pro' },
+  deepseek: { apiUrl: 'https://api.deepseek.com/chat/completions', chatModel: 'deepseek-flash', reasoningModel: 'deepseek-flash' },
   zhipu: { apiUrl: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', chatModel: 'glm-5.2', reasoningModel: 'glm-5.2' },
   moonshot: { apiUrl: 'https://api.moonshot.cn/v1/chat/completions', chatModel: 'kimi-k3', reasoningModel: 'kimi-k3' },
   openai: { apiUrl: 'https://api.openai.com/v1/chat/completions', chatModel: 'gpt-5.6-terra', reasoningModel: 'gpt-5.6-sol' },
@@ -104,10 +111,7 @@ function clone(value) { return structuredClone(value); }
 function lines(value) { return String(value || '').replace(/\r\n?/g, '\n').split('\n').map(item => item.trim()).filter(Boolean); }
 function unique(values) { return [...new Set((values || []).map(value => String(value || '').trim()).filter(Boolean))]; }
 function sanitizeTechnicalText(value) {
-  return String(value || '')
-    .replace(/ESP\s*[-_]?\s*8266/gi, 'ESP-01S')
-    .replace(/(^|[^\d.])96\s*寸\s*OLED/gi, '$10.96寸OLED')
-    .replace(/2\.8\s*寸\s*TFT/gi, '1.8寸TFT');
+  return String(value || '').replace(/(^|[^\d.])96\s*寸\s*OLED/gi, '$10.96寸OLED');
 }
 
 // 方案中的“功能”必须是可观察、可验证的系统行为。工程配套件和连接条件
@@ -118,7 +122,7 @@ const SCHEME_SUPPORT_ONLY_START_PATTERN = /^(?:使用|采用|配置|增加|设�
 
 function normalizeSchemeFunctionText(value) {
   return sanitizeTechnicalText(typeof value === 'string' ? value : value?.name || value?.description || '')
-    .replace(/HC\s*[-_ ]?\s*SR501/gi, 'TCRT5000')
+
     .replace(/(?:不接入|不使用|未接入|不连接)(?:任何)?(?:云平台|云端|云服务)/gi, '')
     .replace(/\s{2,}/g, ' ')
     .replace(/^\s*(?:功能|要求)\s*[:：]\s*/i, '')
@@ -128,7 +132,7 @@ function normalizeSchemeFunctionText(value) {
 }
 
 function normalizeSchemeModelText(value) {
-  return sanitizeTechnicalText(value).replace(/HC\s*[-_ ]?\s*SR501/gi, 'TCRT5000').trim();
+  return sanitizeTechnicalText(value).trim();
 }
 
 function isValidSchemeFunction(value) {
@@ -292,7 +296,7 @@ async function refreshDailyMotivation({ force = false } = {}) {
   const previousText = rotateFallbackMotivation();
   scheduleDailyMotivationRefresh();
   // 每次到期都先本地换句；每四轮才用AI补充一次，避免影响论文等主要任务。
-  const shouldAskAi = activeApiConfig.apiKey && !requestController && dailyMotivationState.rotationCount % MOTIVATION_AI_INTERVAL === 0;
+  const shouldAskAi = activeApiConfig.motto === true && $('daily-motivation')?.offsetHeight > 0 && activeApiConfig.apiKey && !requestController && dailyMotivationState.rotationCount % MOTIVATION_AI_INTERVAL === 0;
   if (!shouldAskAi) return;
   motivationRequestInFlight = true;
   try {
@@ -313,13 +317,7 @@ async function refreshDailyMotivation({ force = false } = {}) {
     scheduleDailyMotivationRefresh();
   }
 }
-function countBodyChars(value) {
-  return String(value || '')
-    .replace(/【非正文·[\s\S]*?【非正文结束】/g, '')
-    .replace(/^#{1,6}.*$/gm, '')
-    .replace(/^\s*\|.*\|\s*$/gm, '')
-    .replace(/[\s`*_#|\-]/g, '').length;
-}
+function countBodyChars(value) { return Rules.countBodyChars(value); }
 function totalBodyChars() { return activeChapterRecords(project?.paper).reduce((sum, chapter) => sum + countBodyChars(chapter.content), 0); }
 function formatTime(totalSeconds) {
   const seconds = Math.max(0, Number(totalSeconds) || 0);
@@ -429,7 +427,7 @@ function createBlankProject(name = '未命名项目', start = 'paper') {
         schemeSourceId: '', schemeRawText: '', schemeFilename: '', devicesText: '', functionsText: '', connectionsText: '', codeText: '', referencesText: '',
         testInfo: '', toolsText: '', autoDevelopmentTools: [], photoNotes: '', sourceNotes: '', filenames: [], codeFiles: [],
         sourceDocumentFilename: '', sourceDocumentText: '', sourceBackgroundText: '',
-        schematicFilename: '', schematicText: '', schematicFiles: [], projectTopology: 'auto', outlineReferenceText: '', outlineReferenceFilename: '', targetBodyChars: MIN_BODY_CHARS,
+        schematicFilename: '', schematicText: '', schematicFiles: [], projectTopology: 'auto', outlineReferenceText: '', outlineReferenceFilename: '', targetBodyChars: DEFAULT_BODY_CHARS,
         useReferencesInPaper: true, referenceRecommendationCount: 15,
         referenceRecommendationIds: [], referenceRecommendationReasons: {}, referenceRecommendationSource: '', referenceRecommendationSummary: '', referenceRecommendationAt: '',
       },
@@ -474,7 +472,7 @@ function normalizeProject(source, options = {}) {
     normalized.paper.materials = { ...base.paper.materials, ...(clone(source.paper?.materials) || {}) };
     normalized.paper.factSheet = { ...base.paper.factSheet, ...(clone(source.paper?.factSheet) || {}) };
     normalized.paper.materials.schematicFiles = Array.isArray(source.paper?.materials?.schematicFiles)
-      ? normalized.paper.materials.schematicFiles.map(item => ({ name: String(item?.name || '').trim(), originalPath: String(item?.originalPath || item?.name || ''), text: String(item?.text || ''), pageCount: Math.max(1, Number(item?.pageCount) || 1) })).filter(item => item.name && item.text)
+      ? normalized.paper.materials.schematicFiles.map(item => ({ name: String(item?.name || '').trim(), originalPath: String(item?.originalPath || item?.name || ''), text: String(item?.text || ''), crops:Array.isArray(item.crops)?item.crops:[], pageCount: Math.max(1, Number(item?.pageCount) || 1) })).filter(item => item.name && item.text)
       : normalized.paper.materials.schematicFilename ? [{ name: normalized.paper.materials.schematicFilename, text: String(normalized.paper.materials.schematicText || ''), pageCount: 1 }] : [];
     normalized.paper.materials.projectTopology = ['auto', 'single', 'multi'].includes(normalized.paper.materials.projectTopology) ? normalized.paper.materials.projectTopology : 'auto';
     normalized.paper.factSheet.boards = Array.isArray(normalized.paper.factSheet.boards) ? normalized.paper.factSheet.boards.map((board, index) => ({
@@ -558,7 +556,7 @@ function normalizeProject(source, options = {}) {
     }
     if (duplicate || imported) normalized.id = makeId('project');
     if (duplicate) normalized.name = `${normalized.name || normalized.title || '项目'} 副本`;
-    normalized.paper.materials.targetBodyChars = Math.max(MIN_BODY_CHARS, Math.min(40000, Number(normalized.paper.materials.targetBodyChars) || MIN_BODY_CHARS));
+    normalized.paper.materials.targetBodyChars = Math.round(Math.max(3000, Number(normalized.paper.materials.targetBodyChars) || DEFAULT_BODY_CHARS));
     normalized.paper.materials.codeFiles = Array.isArray(normalized.paper.materials.codeFiles)
       ? normalized.paper.materials.codeFiles.map(item => ({
         name: String(item?.name || '').trim(), path: String(item?.path || item?.name || '').trim(),
@@ -798,7 +796,7 @@ async function init() {
     loadDailyMotivation();
     renderAll();
     scheduleDailyMotivationRefresh();
-    void checkActiveApiConnection({ silent: true });
+    updateApiConnectionStatus('ready');
     void refreshDailyMotivation();
     void checkAppVersion({ force: true });
   } catch (error) {
@@ -832,7 +830,7 @@ function projectProgress(item) {
   const generation = item.paper?.generation || {};
   const completed = Object.values(item.paper?.chapters || {}).filter(chapter => chapter?.content && chapter.status !== 'stale').length;
   const total = item.paper?.outline?.length || 6;
-  if (generation.status === 'completed') return { percent: 100, label: '论文已完成', detail: `${completed}/${total}章` };
+  if (generation.status === 'completed') return { percent: 100, label: '论文已生成', detail: `${completed}/${total}章` };
   if (completed) return { percent: Math.max(8, Math.round(completed / total * 80)), label: generation.status === 'running' ? '正在生成' : '论文进行中', detail: `${completed}/${total}章` };
   if (item.scheme?.status === 'ready') return { percent: 18, label: '方案已完成', detail: '可开始论文' };
   return { percent: 4, label: '资料准备中', detail: '尚未生成' };
@@ -846,11 +844,11 @@ function renderProjects() {
   grid.hidden = projects.length === 0;
   const completed = projects.filter(item => item.paper?.generation?.status === 'completed').length;
   const ongoing = projects.filter(item => Object.values(item.paper?.chapters || {}).some(chapter => chapter?.content) && item.paper?.generation?.status !== 'completed').length;
-  $('project-summary').innerHTML = `<div class="summary-cell"><span>全部项目</span><strong>${projects.length}</strong></div><div class="summary-cell"><span>论文进行中</span><strong>${ongoing}</strong></div><div class="summary-cell"><span>论文已完成</span><strong>${completed}</strong></div>`;
+  $('project-summary').innerHTML = `<div class="summary-cell"><span>全部项目</span><strong>${projects.length}</strong></div><div class="summary-cell"><span>论文进行中</span><strong>${ongoing}</strong></div><div class="summary-cell"><span>论文已生成</span><strong>${completed}</strong></div>`;
   grid.innerHTML = projects.map(item => {
     const progress = projectProgress(item);
     const updated = item.updatedAt ? new Date(item.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '刚刚';
-    const startRoute = Object.values(item.paper?.chapters || {}).some(chapter => chapter?.content) || item.start === 'paper' ? 'paper' : 'scheme';
+    const startRoute = Object.values(item.paper?.chapters || {}).some(chapter => chapter?.content) || item.start === 'paper' || item.paper?.materials?.title || item.paper?.factSheet?.analyzedAt ? 'paper' : 'scheme';
     return `<article class="project-card" data-project-id="${escapeHtml(item.id)}">
       <div class="project-card-top"><span class="project-kind"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v5h5M9 12h7M9 16h7"/></svg>${startRoute === 'paper' ? '论文项目' : '方案项目'}</span>
       <div class="project-menu"><button type="button" data-project-action="export" title="导出备份" aria-label="导出${escapeHtml(item.name)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg></button><button type="button" data-project-action="duplicate" title="复制项目" aria-label="复制${escapeHtml(item.name)}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="11" rx="1"/><path d="M16 8V5H5v11h3"/></svg></button><button type="button" data-project-action="delete" title="删除项目" aria-label="删除${escapeHtml(item.name)}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button></div></div>
@@ -859,6 +857,7 @@ function renderProjects() {
       <button class="button button-secondary project-open" type="button" data-project-action="open" data-open-route="${startRoute}">继续使用</button>
     </article>`;
   }).join('');
+  filterProjects();
 }
 
 function setRoute(route, options = {}) {
@@ -875,6 +874,7 @@ function setRoute(route, options = {}) {
     if (currentRoute === 'paper') renderPaper();
     if (currentRoute === 'tools') renderStandaloneReferenceTool();
   }
+  if (options.render !== false) window.scrollTo({top:0,behavior:'instant'});
   history.replaceState(null, '', `#${currentRoute}`);
   requestAnimationFrame(() => $('workspace-main')?.focus({ preventScroll: true }));
 }
@@ -1035,9 +1035,13 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
   const config = configOverride || (requestTask === 'paper-generation' ? paperApiConfig() : loadApiSettings());
   const requestTaskType = task || taskFromLabel(requestLabel, jsonMode);
   const quiet = requestTaskType === 'motivation';
+  if (resolveAiProfile(config).id === 'deepseek' && ['hardware', 'reference-outline'].includes(requestTaskType)) {
+    reasoning = true;
+    timeoutMs = Math.max(timeoutMs, 240000);
+  }
   let lastProgressAt = 0;
   try {
-    const result = await requestAi(config, messages, {
+    const result = await requestAi(config, guideWriting(messages, requestTaskType), {
       reasoning, maxTokens, jsonMode, signal, requestLabel, timeoutMs, task: requestTaskType,
       schema: schema || (jsonMode ? schemaForTask(requestTaskType, requestLabel) : null),
       onProgress: async progress => {
@@ -1053,6 +1057,7 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
         if (onPartial && progress.text && progress.phase !== 'complete') await onPartial(progress.text);
       },
     });
+    if (!configOverride && config.apiKey === activeApiConfig.apiKey && config.apiUrl === activeApiConfig.apiUrl) updateApiConnectionStatus('success');
     return sanitizeTechnicalText(result.text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim());
   } catch (error) {
     if (!quiet) setOperationStatus(signal?.aborted ? 'idle' : 'error', `${requestLabel}未完成`);
@@ -1092,9 +1097,11 @@ function updateApiConnectionStatus(state = 'checking', message = '') {
   if (!button || !textNode) return;
   const config = loadApiSettings();
   const providerLabels = { deepseek: 'DeepSeek', zhipu: '智谱GLM', moonshot: 'Kimi', openai: 'OpenAI', newapi9898: '9898.ai', compatible: '自定义API' };
-  const label = providerLabels[config.provider] || 'API';
+  const mode = deepseekModeFor(config);
+  const modelLabel = { pro: 'V4 Pro', mixed: 'Flash + Pro', flash: 'V4.1 Flash' }[mode];
+  const label = modelLabel || providerLabels[config.provider] || 'API';
   const missing = !config.apiKey;
-  const stateLabel = missing ? '未设置' : state === 'success' ? '已连接' : state === 'error' ? '连接失败' : '检测中';
+  const stateLabel = missing ? '未设置' : state === 'success' ? '已连接' : state === 'error' ? '连接失败' : state === 'ready' ? '已配置' : '检测中';
   textNode.textContent = missing ? 'API 未设置' : `${label} ${stateLabel}`;
   button.className = `api-connection-pill is-${missing ? 'error' : state}`;
   const detail = message ? `：${message}` : '';
@@ -1102,22 +1109,33 @@ function updateApiConnectionStatus(state = 'checking', message = '') {
   button.setAttribute('aria-label', `${label}连接状态：${stateLabel}${detail}`);
 }
 
-async function checkActiveApiConnection({ silent = false } = {}) {
-  if (!loadApiSettings().apiKey) {
-    updateApiConnectionStatus('error', '请填写API Key');
-    return false;
-  }
-  updateApiConnectionStatus('checking');
-  try {
-    await callAi([{ role: 'user', content: '只回复OK' }], { maxTokens: 32, requestLabel: 'API连接检测', configOverride: loadApiSettings() });
-    updateApiConnectionStatus('success', '连接正常');
-    if (!silent) toast('API连接成功', 'success');
-    return true;
-  } catch (error) {
-    updateApiConnectionStatus('error', error.message || '连接失败');
-    if (!silent) toast(`API连接失败：${error.message}`, 'error');
-    return false;
-  }
+const DEEPSEEK_MODES = {
+  pro: ['deepseek-v4-pro', 'deepseek-v4-pro'],
+  mixed: ['deepseek-flash', 'deepseek-v4-pro'],
+  flash: ['deepseek-flash', 'deepseek-flash'],
+};
+
+function deepseekModeFor({ provider, apiUrl, chatModel, reasoningModel }) {
+  if (provider !== 'deepseek' || !/^https:\/\/api\.deepseek\.com(?:\/v1)?(?:\/chat\/completions)?\/?$/i.test(apiUrl)) return 'custom';
+  return Object.entries(DEEPSEEK_MODES).find(([, [chat, reasoning]]) =>
+    chatModel === chat && (reasoningModel || chatModel) === reasoning)?.[0] || 'custom';
+}
+
+function syncModelChoice() {
+  const mode = deepseekModeFor(apiConfigFromForm());
+  $('deepseek-mode').value = mode;
+  $('deepseek-hint').hidden = mode === 'custom';
+}
+
+function chooseModelMode() {
+  const pair = DEEPSEEK_MODES[$('deepseek-mode').value];
+  $('provider-options').open = !pair;
+  $('deepseek-hint').hidden = !pair;
+  if (!pair) return;
+  if (!/^https:\/\/api\.deepseek\.com(?:\/|$)/i.test($('api-url').value)) $('api-key').value = '';
+  $('api-provider').value = 'deepseek';
+  $('api-url').value = API_PRESETS.deepseek.apiUrl;
+  [$('api-chat-model').value, $('api-reasoning-model').value] = pair;
 }
 
 function openSettings() {
@@ -1128,6 +1146,12 @@ function openSettings() {
   $('api-chat-model').value = formConfig.chatModel || '';
   $('api-reasoning-model').value = formConfig.reasoningModel || formConfig.chatModel || '';
   $('api-test-status').textContent = '尚未测试';
+  $('api-motto').checked = formConfig.motto === true;
+  $('api-key').type = 'password';
+  $('btn-toggle-api-key').textContent = '显示';
+  $('btn-toggle-api-key').setAttribute('aria-label','显示API Key');
+  syncModelChoice();
+  $('provider-options').open = $('deepseek-mode').value === 'custom';
   $('settings-dialog').showModal();
 }
 
@@ -1136,18 +1160,20 @@ function apiConfigFromForm() {
   let apiUrl = $('api-url').value.trim().replace(/\/$/, '');
   let apiKey = $('api-key').value.trim();
   if (provider === 'deepseek' && /^[a-f0-9]{32}$/i.test(apiKey)) apiKey = 'sk-' + apiKey;
-  if (apiUrl && !/\/chat\/completions(?:\?|$)/i.test(apiUrl) && /\/v\d+$/i.test(apiUrl)) apiUrl += '/chat/completions';
+  if (apiUrl && !/\/chat\/completions(?:\?|$)/i.test(apiUrl) && (/\/v\d+$/i.test(apiUrl) || /^https:\/\/api\.deepseek\.com$/i.test(apiUrl))) apiUrl += '/chat/completions';
   return {
-    mode: 'user', provider, apiUrl, apiKey,
+    mode: 'user', provider, apiUrl, apiKey, motto: $('api-motto').checked,
     chatModel: $('api-chat-model').value.trim(), reasoningModel: $('api-reasoning-model').value.trim() || $('api-chat-model').value.trim(),
   };
 }
 
 function applyProviderPreset() {
   const preset = API_PRESETS[$('api-provider').value] || API_PRESETS.compatible;
-  if (preset.apiUrl) $('api-url').value = preset.apiUrl;
+  if (preset.apiUrl !== $('api-url').value) $('api-key').value = '';
+  $('api-url').value = preset.apiUrl;
   if (preset.chatModel) $('api-chat-model').value = preset.chatModel;
   if (preset.reasoningModel) $('api-reasoning-model').value = preset.reasoningModel;
+  syncModelChoice();
 }
 
 async function testApiConnection() {
@@ -1184,8 +1210,7 @@ function submitApiSettings(event) {
   saveApiSettings(config);
   $('settings-dialog').close();
   toast('API设置已保存到当前浏览器', 'success');
-  void checkActiveApiConnection({ silent: true });
-  void refreshDailyMotivation({ force: true });
+  updateApiConnectionStatus('ready');
 }
 
 function selectedMultiValues(key) {
@@ -1297,13 +1322,13 @@ async function generateScheme(event) {
   try {
     const functionCount = project.scheme.countMode === 'custom'
       ? project.scheme.functionCount
-      : 5 + Math.floor(Math.random() * 6);
+      : Math.min(10, 5 + new Set((project.scheme.title + ' ' + (project.scheme.requirements || '')).match(/报警|预警|温度|湿度|光照|语音|远程|自动|调速|计时|联动|定位|记录|门禁|识别/g) || []).size);
     const policy = buildSchemePolicy({ title: project.scheme.title, functionCount, requirements: project.scheme.requirements, preferences: project.scheme.preferences });
     if (policy.configurationIssues.length) throw new Error(policy.configurationIssues.join('；'));
     let structured = null;
     let previousResult = null;
     let validationIssues = [];
-    // 新方案在数量和配置全部合格后才保存。重试沿用同一随机数量，
+    // 新方案在数量和配置全部合格后才保存。重试沿用同一规划数量，
     // 不截掉多出的功能，也不让配套项占用用户指定的名额。
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const requestLabel = attempt ? '方案功能校验' : '方案生成';
@@ -1411,6 +1436,7 @@ function resetHardwareAnalysis(reason = '器件资料已修改') {
   if (!project) return;
   const facts = project.paper.factSheet;
   if (facts.analyzedAt || facts.confirmedAt) bumpFactRevision(reason);
+  project.paper.modelChanges = [];
   project.paper.factSheet = {
     ...facts,
     controller: '', boards: [], devices: [], functions: [], mappings: [], powerNotes: [], fixedFacts: [], conflicts: [],
@@ -1537,7 +1563,7 @@ function capturePaperMaterials({ invalidate = true } = {}) {
   if (!project) return;
   const materials = project.paper.materials;
   const previousHardware = JSON.stringify({ title: project.title, devicesText: materials.devicesText, functionsText: materials.functionsText, codeText: materials.codeText, sourceNotes: materials.sourceNotes, sourceDocumentText: materials.sourceDocumentText, projectTopology: materials.projectTopology || 'auto' });
-  const previousTargetBodyChars = Number(materials.targetBodyChars) || MIN_BODY_CHARS;
+  const previousTargetBodyChars = Number(materials.targetBodyChars) || DEFAULT_BODY_CHARS;
   const previousTestInformation = JSON.stringify([materials.testInfo || '', materials.toolsText || '', materials.photoNotes || '']);
   const previousReferences = JSON.stringify({ text: materials.referencesText || '', use: materials.useReferencesInPaper !== false, count: clampReferenceCount(materials.referenceRecommendationCount) });
   project.title = $('paper-title-input')?.value.trim() || project.title || '';
@@ -1552,7 +1578,7 @@ function capturePaperMaterials({ invalidate = true } = {}) {
   materials.sourceNotes = $('paper-source-notes')?.value.trim() || '';
   materials.projectTopology = ['auto', 'single', 'multi'].includes($('paper-topology')?.value) ? $('paper-topology').value : (materials.projectTopology || 'auto');
   const outlineReferenceChanged=updateReferenceEditorText(materials,$('paper-outline-reference')?.value || '');
-  materials.targetBodyChars = Math.max(MIN_BODY_CHARS, Math.min(40000, Number($('paper-target-chars')?.value) || MIN_BODY_CHARS));
+  materials.targetBodyChars = Math.round(Math.max(3000, Number($('paper-target-chars')?.value) || DEFAULT_BODY_CHARS));
   if (outlineReferenceChanged) renderOutlineImportStatus({updateEditor:false});
   updateProjectNameFromTitle();
   const nextHardware = JSON.stringify({ title: project.title, devicesText: materials.devicesText, functionsText: materials.functionsText, codeText: materials.codeText, sourceNotes: materials.sourceNotes, sourceDocumentText: materials.sourceDocumentText, projectTopology: materials.projectTopology || 'auto' });
@@ -1585,7 +1611,7 @@ function setPaperStep(step, { scroll = false } = {}) {
     persistProject();
   }
   const headings = {
-    materials: ['准备论文资料', '题目必填，其他资料按实际情况提供。'],
+    materials: ['准备论文资料', '填写题目即可开始。已有方案可以直接带入。'],
     pins: ['器件分析与引脚选择', '根据器件逐项选择引脚，不需要提前填写硬件连接。'],
     generate: ['生成与下载', '系统会先按目标字数、器件和功能规划结构，再逐章生成并保存。'],
   };
@@ -1626,9 +1652,13 @@ function renderPaper() {
   $('paper-source-notes').value = materials.sourceNotes || '';
   $('paper-outline-reference').value = referenceEditorText(materials);
   $('paper-topology').value = ['auto', 'single', 'multi'].includes(materials.projectTopology) ? materials.projectTopology : 'auto';
-  $('paper-target-chars').value = String(Math.max(MIN_BODY_CHARS, Math.min(40000, Number(materials.targetBodyChars) || MIN_BODY_CHARS)));
+  $('paper-target-chars').value = String(Math.round(Math.max(3000, Number(materials.targetBodyChars) || DEFAULT_BODY_CHARS)));
   $('paper-scheme-text').value = materials.schemeRawText || '';
   $('scheme-file-summary').textContent = materials.schemeFilename ? `已读取：${materials.schemeFilename}` : materials.schemeRawText ? '已粘贴方案文本' : '支持 DOCX、TXT、MD';
+  $('uploaded-outline').hidden = !materials.outlineReferenceText?.trim();
+  $('uploaded-outline').open=Boolean(materials.outlineReferenceAnalysis?.status==='needs-review');
+  $('intake-import').hidden=true;
+  $('toggle-import').setAttribute('aria-expanded','false');
   const displayedCodeFiles = materials.codeFiles?.length ? materials.codeFiles : (materials.filenames || []);
   $('code-file-summary').textContent = displayedCodeFiles.length ? `已选 ${displayedCodeFiles.length} 个文件，可继续追加` : '尚未选择，可分多次追加';
   renderCodeFileList(displayedCodeFiles);
@@ -1673,7 +1703,7 @@ async function readOutlineReferenceFile(event) {
     await ensureOutlineReferenceParsed(signal);
     toast('目录资料已解读，可直接使用，也可按需修改', 'success');
   } catch (error) {
-    if(error.referenceReview) {renderOutlineImportStatus();toast('目录已填入参考目录框，可直接使用，也可先修改','info');return;}
+    if(error.referenceReview) { $('uploaded-outline').hidden=false; $('uploaded-outline').open=true;renderOutlineImportStatus();toast('目录已填入参考目录框，可直接使用，也可先修改','info');return;}
     status.textContent=signal.aborted?'目录读取已取消，已有文字已保留':error.message || '参考目录读取失败';
     status.className='inline-task-status is-error';
     toast(status.textContent,signal.aborted?'info':'error');
@@ -1695,7 +1725,7 @@ function renderOutlineImportStatus({updateEditor=true} = {}) {
   const current=analysis?.version===REFERENCE_IMPORT_VERSION && analysis.inputText===String(materials.outlineReferenceText || '').trim();
   const ready=current && analysis.status==='ready';
   const review=current && analysis.status==='needs-review';
-  status.textContent=ready ? analysis.confirmedByUser?'已使用此参考目录':'已解读，将用于论文，可按需修改' : review?analysis.draftText!==undefined?'目录已修改，保存后用于论文':'目录已解读，可直接使用，也可先修改' : analysis?.status==='failed' ? `解读未完成：${analysis.error}，原文字已保留` : materials.outlineReferenceText ? '生成前将自动解读，也可先点击AI解读核对' : '';
+  status.textContent=ready && analysis.mode ? analysis.summary : ready ? analysis.confirmedByUser?'已使用此参考目录':'已解读，将用于论文，可按需修改' : review?analysis.draftText!==undefined?'目录已修改，保存后用于论文':'目录已解读，可直接使用，也可先修改' : analysis?.status==='failed' ? `解读未完成：${analysis.error}，原文字已保留` : materials.outlineReferenceText ? '生成前将自动解读，也可先点击AI解读核对' : '';
   if(current && analysis.lastError) status.textContent=`重新解读未完成，已保留当前目录：${analysis.lastError}`;
   status.className=`inline-task-status${review || analysis?.status==='failed'?' is-error':''}`;
   if(updateEditor) $('paper-outline-reference').value=referenceEditorText(materials);
@@ -1713,6 +1743,14 @@ async function ensureOutlineReferenceParsed(signal, {force=false} = {}) {
   const materials=project.paper.materials;
   const inputText=String(materials.outlineReferenceText || '').trim();
   if(!inputText) return;
+  const mode=templateMode(inputText);
+  if(mode) {
+    const message=mode==='format'?'模板仅包含排版说明，已根据课题规划目录':'参考目录与嵌入式课题不匹配，已改用项目目录';
+    materials.outlineReferenceAnalysis={status:'ready',inputText,version:REFERENCE_IMPORT_VERSION,outlineText:'',summary:message,mode};
+    $('outline-import-status').textContent=message;
+    toast(message,'info');
+    return;
+  }
   const interpretationText=referenceEditorText(materials).trim();
   const existing=materials.outlineReferenceAnalysis;
   if(!force && existing?.status==='ready' && existing.inputText===inputText && existing.version===REFERENCE_IMPORT_VERSION) return;
@@ -1809,7 +1847,7 @@ async function readCodeFiles(event) {
   const blocked = projectWorkBlocked();
   if (blocked) return toast(blocked, 'info');
   const group = String(input.dataset?.programGroup || '').trim();
-  const supported = selected.filter(supportedProgramFile);
+  const supported = selected.filter(file => shouldReadProgram(file) && supportedProgramFile(file));
   const oversized = supported.filter(file => file.size > MAX_PROGRAM_FILE_BYTES);
   const readable = supported.filter(file => file.size <= MAX_PROGRAM_FILE_BYTES);
   if (!readable.length) return toast(oversized.length ? '所选程序文件过大，单个文件请控制在2 MB以内' : '没有找到支持的文本程序文件', 'error');
@@ -1821,7 +1859,11 @@ async function readCodeFiles(event) {
     for (const [index, file] of readable.entries()) {
       if (project === targetProject) $('code-file-summary').textContent = `正在读取 ${index + 1}/${readable.length}：${file.name}`;
       try {
-        const content = await file.text();
+        let content = await file.text();
+        // Legacy Keil projects often store Chinese comments in the system code page.
+        if (content.includes('\uFFFD') && file.arrayBuffer) {
+          try { content=new TextDecoder('gb18030',{fatal:true}).decode(await file.arrayBuffer()); } catch {}
+        }
         if (!content.trim()) throw new Error('文件内容为空');
         records.push({ name: file.name, path: programFilePath(file, group), group,
           extension: programFileExtension(file.name), size: file.size, content });
@@ -1873,6 +1915,7 @@ function removeCodeFile(path) {
 }
 
 function renderCodeFileList(codeFiles = []) {
+  if ($('uploaded-program')) $('uploaded-program').hidden = !codeFiles.length && !$('code-import-status')?.textContent?.trim();
   const target = $('code-file-list');
   if (!target) return;
   const query = String($('code-file-search')?.value || '').trim().toLowerCase();
@@ -1904,7 +1947,7 @@ function renderMaterialSummary() {
   if (materials.sourceDocumentFilename) parts.push('背景资料');
   if (effectiveReferenceText(materials)) parts.push('参考目录');
   if (materials.referencesText?.trim()) parts.push('参考文献');
-  $('paper-materials-summary').textContent = parts.length ? `已提供：${parts.join(' · ')}` : '程序、原理图、参考目录等，按需提供';
+  $('paper-materials-summary').textContent = parts.length ? `已提供：${parts.join(' · ')}` : '';
 }
 
 async function readSourceDocumentFile(event) {
@@ -2018,9 +2061,10 @@ async function extractPdfTextFallback(buffer) {
   return pageTexts.join('\n').trim();
 }
 
-async function extractSchematicRecord(file) {
+async function extractSchematicRecord(file, devicesText) {
   const buffer = await file.arrayBuffer();
   let extracted = '';
+  const crops=[];
   let pageCount = 1;
   if (globalThis.pdfjsLib?.getDocument) {
     const loadingTask = globalThis.pdfjsLib.getDocument({ data: new Uint8Array(buffer), disableWorker: true });
@@ -2030,15 +2074,19 @@ async function extractSchematicRecord(file) {
     for (let index = 1; index <= Math.min(pdf.numPages, 30); index += 1) {
       const page = await pdf.getPage(index);
       const content = await page.getTextContent();
+      try {crops.push(...await readCircuitPage(page,content,file.name,index,devicesText));}
+      catch(error){console.warn('保留原理图图位',error.message);}
+      finally{page.cleanup?.();}
       const text = content.items.map(item => item.str || '').join(' ').replace(/\s+/g, ' ').trim();
       if (text) pages.push(`第${index}页：${text}`);
     }
     extracted = pages.join('\n').trim();
+    await pdf.destroy?.();
   } else {
     extracted = await extractPdfTextFallback(buffer);
   }
   if (!extracted) throw new Error(`${file.name}没有提取到可读文字，可能是扫描图`);
-  return { name: file.name, text: extracted.slice(0, 100000), pageCount };
+  return { name: file.name, text: extracted.slice(0, 100000), crops, pageCount };
 }
 
 async function readSchematicFile(event) {
@@ -2057,20 +2105,37 @@ async function readSchematicFile(event) {
   try {
     for (const [index, file] of pdfFiles.entries()) {
       if (project === targetProject) $('schematic-file-summary').textContent = `正在读取 ${index + 1}/${pdfFiles.length}：${file.name}`;
-      try { records.push(await extractSchematicRecord(file)); }
+      try { records.push(await extractSchematicRecord(file, targetProject.paper.materials.devicesText)); }
       catch (error) { failures.push(`${file.name}：${error.message || '读取失败'}`); }
     }
     if (project !== targetProject) return;
     const materials = targetProject.paper.materials;
-    const merged = appendMaterialFiles(schematicFileRecords(materials), records, { keyField: 'name', contentField: 'text' });
-    if (merged.added) {
+    const existing = schematicFileRecords(materials);
+    const merged = appendMaterialFiles(existing, records, { keyField: 'name', contentField: 'text' });
+    // A second upload can repair crops from older versions without clearing manual pin assignments.
+    let refreshed = 0;
+    for (const record of records) {
+      if (!record.crops?.length) continue;
+      const i = existing.findIndex(file =>
+        (file.originalPath || file.name).toLowerCase() === record.name.toLowerCase() && file.text === record.text);
+      if (i < 0) continue;
+      merged.files[i] = {...merged.files[i], crops:record.crops, pageCount:record.pageCount};
+      refreshed++;
+    }
+    if (merged.added || refreshed) {
       materials.schematicFiles = merged.files;
       rebuildSchematicText(materials);
-      resetHardwareAnalysis('原理图资料已更新');
+      if (merged.added) resetHardwareAnalysis('原理图资料已更新');
       await persistProject({ immediate: true });
     }
     if (project !== targetProject) return;
-    const message = `新增 ${merged.added} 份原理图，共 ${merged.files.length} 份${merged.duplicates ? `；跳过 ${merged.duplicates} 份重复文件` : ''}${merged.renamed ? `；${merged.renamed} 份同名文件已分别保留` : ''}`;
+    const message = [
+      refreshed && '已重新裁切 ' + refreshed + ' 份原理图',
+      merged.added && '新增 ' + merged.added + ' 份原理图',
+      merged.duplicates > refreshed && '跳过 ' + (merged.duplicates - refreshed) + ' 份重复文件',
+      merged.renamed && merged.renamed + ' 份同名文件已分别保留',
+      '共 ' + merged.files.length + ' 份',
+    ].filter(Boolean).join('，');
     setMaterialImportStatus('schematic', failures.length ? `${message}；读取失败：${failures.join('；')}` : message, failures.length ? 'error' : 'success');
     toast(failures.length ? `${message}；读取失败：${failures.join('；')}` : message, failures.length ? 'error' : 'success');
   } catch (error) {
@@ -2099,7 +2164,9 @@ function rebuildSchematicText(materials) {
 
 function renderSchematicFileList() {
   const records = schematicFileRecords(project.paper.materials);
-  $('schematic-file-summary').textContent = records.length ? `已读取 ${records.length} 份原理图，可继续追加` : '尚未选择，可分多次追加';
+  const names = project.paper.materials.devicesText?.trim() || project.paper.factSheet?.devices || [];
+  showCircuitPreviews(records, names, project.paper.materials.projectTopology);
+  $('schematic-file-summary').textContent = records.length ? `已读取 ${records.length} 份原理图，识别到 ${records.reduce((n,item)=>n+(item.crops?.length || 0),0)} 个电路区域` : '可多选 · 每份读取前 30 页';
   $('schematic-file-list').innerHTML = records.map(item => `<span class="selected-file-item"><span>${escapeHtml(item.name)} · ${item.pageCount || 1} 页</span><button class="selected-file-remove" type="button" data-remove-schematic-file="${escapeHtml(item.name)}" aria-label="移除${escapeHtml(item.name)}">移除</button></span>`).join('');
 }
 
@@ -2219,7 +2286,7 @@ function fallbackMappings(controller, devices = []) {
   const signalsFor = device => {
     const source = `${device.interfaceType || ''} ${device.model || ''} ${device.role || ''}`;
     if (/I2C|OLED|SHT3|BH1750|INA2\d\d/i.test(source) && !/SPI/i.test(source)) return ['SCL', 'SDA'];
-    if (/UART|串口|ESP-01S|蓝牙|GPS|GSM|4G/i.test(source)) return ['TX', 'RX'];
+    if (/UART|串口|ESP-01S|蓝牙|GPS|ATGM|GNSS|北斗|GSM|4G/i.test(source)) return ['TX', 'RX'];
     if (/SPI|TFT|RFID|LoRa|NRF24/i.test(source)) return ['SCK', 'MISO', 'MOSI', 'CS'];
     if (/1-Wire|单总线|DHT|DS18/i.test(source)) return ['DATA'];
     if (/ADC|模拟|MQ-|光敏|土壤/i.test(source)) return ['AO'];
@@ -2243,7 +2310,7 @@ function fallbackMappings(controller, devices = []) {
 
 function controllerPinNotes(controller = '') {
   const value = String(controller).toUpperCase();
-  if (is51Controller(value)) return ['51单片机P0口作通用I/O时需要外接10 kΩ上拉电阻，P3.0/P3.1优先保留给串口。'];
+  if (is51Controller(value)) return ['51单片机P0口作通用I/O时需按实际接口核对外接上拉电阻，P3.0/P3.1优先保留给串口。'];
   if (/STM32/.test(value)) return ['PA13和PA14默认保留给SWD下载调试接口，不自动分配给普通外设。'];
   if (/ESP32/.test(value)) return ['ESP32的GPIO34、GPIO35、GPIO36和GPIO39仅作输入，GPIO6至GPIO11连接片上Flash，不用于普通外设。'];
   if (/ARDUINO|ATMEGA328/.test(value)) return ['Arduino UNO的D0/D1用于硬件串口，A4/A5用于I2C总线，D11至D13用于SPI总线。'];
@@ -2253,12 +2320,10 @@ function controllerPinNotes(controller = '') {
 
 function hardwareDefaults(controller, powerNotes = [], fixedFacts = []) {
   const pcbPolicy=pcbDesignPolicy({fixedFacts},project?.paper?.materials);
-  const defaults = is51Controller(controller)
-    ? ['51单片机采用独立最小系统电路，系统各模块必须共地。']
-    : [`${controller}按最小系统开发板使用，开发板接收5V DC输入并通过板载稳压获得3.3V，5V与3.3V外设共地。`];
+  const defaults = powerNotes.length ? [] : ['依据实际模块核对供电电压、逻辑电平和共地要求。'];
   return {
     powerNotes: unique([...powerNotes.map(sanitizeTechnicalText), ...defaults]),
-    fixedFacts: unique([...fixedFacts.map(sanitizeTechnicalText), ...controllerPinNotes(controller), '凡电路需要上拉电阻时统一使用10 kΩ。', 'TFT彩屏统一使用1.8寸规格，不使用2.8寸TFT。', ...(pcbPolicy.enabled ? [`默认使用PCB承载或接口连接板，主控最小系统开发板保留，制图软件为${pcbPolicy.tool}。`] : [])]),
+    fixedFacts: unique([...fixedFacts.map(sanitizeTechnicalText), ...controllerPinNotes(controller), ...(pcbPolicy.enabled ? [`默认使用PCB承载或接口连接板，主控最小系统开发板保留，制图软件为${pcbPolicy.tool}。`] : [])]),
   };
 }
 
@@ -2285,13 +2350,14 @@ async function analyzeHardware(event) {
   const analysisRevision = project.factRevision;
   try {
     const materials = project.paper.materials;
+    let resolution = resolveModels(materials);
     const raw = await callAi(Prompts.buildHardwareMessages({
       title: project.title,
-      userDevices: lines(materials.devicesText),
-      userFunctions: lines(materials.functionsText),
-      userConnections: materials.connectionsText || '用户无需填写，请根据器件通信方式和主控可用资源提出待确认的引脚建议',
+      userDevices: lines(resolution.devicesText),
+      userFunctions: lines(resolution.functionsText),
+      userConnections: resolution.replace(materials.connectionsText) || '用户无需填写，请根据器件通信方式和主控可用资源提出待确认的引脚建议',
       sourceCodeOrLogic: Prompts.buildSourceCodeExcerpt(materials.codeFiles, materials.codeText, 30000),
-      otherNotes: materials.sourceNotes || '未提供',
+      otherNotes: resolution.replace(materials.sourceNotes) || '未提供',
       supplementalDocumentFilename: materials.sourceDocumentFilename || '',
       supplementalDocumentText: String(materials.sourceDocumentText || '').slice(0, 80000),
       selectedProgramFiles: (materials.codeFiles || []).map(item => ({ name: item.name, path: item.path, group: item.group || '', extension: item.extension, size: item.size })),
@@ -2300,7 +2366,13 @@ async function analyzeHardware(event) {
       schematicFilename: materials.schematicFilename || '',
       schematicText: String(materials.schematicText || '').slice(0, 100000),
     }), { reasoning: false, maxTokens: 7000, jsonMode: true, signal: requestController.signal, requestLabel: '器件与引脚分析', timeoutMs: 100000 });
-    const result = await parseAiJson(raw, { signal: requestController.signal, requestLabel: '器件与引脚分析', maxTokens: 7000 });
+    const response = await parseAiJson(raw, { signal: requestController.signal, requestLabel: '器件与引脚分析', maxTokens: 7000 });
+    if (Array.isArray(response?.modelMatches) && response.modelMatches.length && !(response.boards?.length > 1)) {
+      const devices = Array.isArray(response.devices) ? response.devices : [];
+      const matches = response.modelMatches.filter(pair => devices.some(d => d?.model === pair?.to));
+      resolution = resolveModels(materials, matches);
+    }
+    const result = normalizeHardwareResult(response, resolution);
     if (project.factRevision !== analysisRevision) throw new Error('分析期间资料已修改，请按最新资料重新分析');
     if (!Array.isArray(result?.devices) || !result.devices.length || (!lines(materials.functionsText).length && !result.functions?.length)) throw new Error('AI未返回完整的器件或功能资料，请重新分析；原有分析结果已保留');
     const aiDevices = (Array.isArray(result.devices) ? result.devices : []).map((item, index) => ({
@@ -2310,7 +2382,7 @@ async function analyzeHardware(event) {
       interfaceType: String(item.interfaceType || item.interface || '').trim(),
       boardId: String(item.boardId || '').trim(),
     })).filter(item => item.model);
-    const userDevices = lines(materials.devicesText).map(deviceFromLine).filter(item => item.model);
+    const userDevices = lines(resolution.devicesText).map(deviceFromLine).filter(item => item.model);
     const devices = [...userDevices];
     aiDevices.forEach(item => {
       let existing = devices.find(device => device.model.toLowerCase() === item.model.toLowerCase() && (!item.boardId || !device.boardId || device.boardId === item.boardId));
@@ -2324,7 +2396,7 @@ async function analyzeHardware(event) {
       deviceModels: Array.isArray(item.deviceModels) ? item.deviceModels.map(String) : [],
       boardIds: Array.isArray(item.boardIds) ? item.boardIds.map(String) : [],
     })).filter(item => item.name);
-    const userFunctionLines = lines(materials.functionsText);
+    const userFunctionLines = lines(resolution.functionsText);
     // 用户填写内容是事实源。只有用户未提供功能时才采用AI建议，避免同义功能被追加成两份。
     const functions = userFunctionLines.length
       ? userFunctionLines.map((name, index) => {
@@ -2351,7 +2423,7 @@ async function analyzeHardware(event) {
     if (materials.sourceDocumentText) materials.sourceBackgroundText = backgroundNotes;
     if (!devices.some(item => item.model.toLowerCase() === controller.toLowerCase())) devices.unshift({ id: makeId('device'), model: controller, role: is51Controller(controller) ? '主控单片机' : '主控最小系统开发板', interfaceType: 'GPIO' });
     boards = normalizeBoardProfiles(boards, materials, devices, functions, controller);
-    const previousMappings = new Map((project.paper.factSheet.mappings || []).filter(item => item.source === 'user').map(item => [mappingKey(item), item]));
+    const previousMappings = new Map((project.paper.factSheet.mappings || []).filter(item => item.source === 'user').map(item => [mappingKey({...item, device:resolution.modelName(item.device)}), item]));
     const pinPattern = /\b(?:P[A-G]\d{1,2}|GPIO\d{1,2}|P\d\.\d|GP\d{1,2}|D\d{1,2}|A[0-5])\b/g;
     const allSchematicPins = new Set(String(materials.schematicText || '').toUpperCase().match(pinPattern) || []);
     const schematicPinsByBoard = new Map(boards.map(board => {
@@ -2393,8 +2465,18 @@ async function analyzeHardware(event) {
       mappings = boards.flatMap(board => fallbackMappings(board.controller || controller, devices.filter(device => !device.boardId || device.boardId === board.id)).map(mapping => ({ ...mapping, boardId: board.id })));
     }
     mappings = filterSignalMappings(mappings, devices);
+    if (resolution.changes.length) {
+      const seen = new Set();
+      mappings = mappings.filter(mapping => {
+        const id = mappingKey(mapping) + '|' + mapping.pin;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+    }
     const defaults = hardwareDefaults(controller, Array.isArray(result.powerNotes) ? result.powerNotes : [], Array.isArray(result.fixedFacts) ? result.fixedFacts : []);
     project.factRevision = `facts-${Date.now()}`;
+    project.paper.modelChanges = resolution.changes;
     project.paper.factSheet = {
       controller,
       boards,
@@ -2403,7 +2485,7 @@ async function analyzeHardware(event) {
       mappings,
       powerNotes: defaults.powerNotes,
       fixedFacts: defaults.fixedFacts,
-      conflicts: unique(Array.isArray(result.conflicts) ? result.conflicts : []),
+      conflicts: unique([...resolution.uncertain, ...(Array.isArray(result.conflicts) ? result.conflicts : [])]),
       conflictsAcknowledged: false,
       analyzedAt: nowIso(),
       confirmedAt: '',
@@ -2459,6 +2541,10 @@ function renderPins() {
   issues.forEach(issue => { if (!issuesById.has(issue.id)) issuesById.set(issue.id, []); issuesById.get(issue.id).push(issue); });
   $('pin-status').textContent = !facts.analyzedAt ? '等待分析' : issues.length ? `${issues.length}项待处理` : facts.confirmedAt ? '已确认' : '等待确认';
   $('pin-status').className = `status-badge ${issues.length ? 'is-danger' : facts.confirmedAt ? 'is-success' : ''}`;
+  const changeBox = $('model-changes');
+  const updates = facts.analyzedAt && Array.isArray(project.paper.modelChanges) ? project.paper.modelChanges : [];
+  changeBox.hidden = !updates.length;
+  changeBox.textContent = updates.length ? '已按原理图更新型号　' + updates.map(item=>item.from+' → '+item.to).join('、') + '。原方案保留，请核对接线。' : '';
   $('hardware-fact-strip').innerHTML = `<div class="fact-cell"><span>主控</span><strong>${escapeHtml(facts.controller || '等待分析')}</strong></div><div class="fact-cell"><span>信号外设</span><strong>${signalMappedDevices(facts.devices || [], mappings).length}项</strong></div><div class="fact-cell"><span>功能</span><strong>${facts.functions?.length || 0}项</strong></div>`;
   const boardSummary = $('board-summary');
   const boards = facts.boards || [];
@@ -2612,7 +2698,7 @@ function mergeRequiredArtifacts(outline, planned = []) {
   });
 }
 
-function normalizeOutlinePlanResult(result, targetBodyChars = MIN_BODY_CHARS) {
+function normalizeOutlinePlanResult(result, targetBodyChars = DEFAULT_BODY_CHARS) {
   const rawChapters = Array.isArray(result?.chapters) ? result.chapters : Array.isArray(result?.outline) ? result.outline : [];
   const chapters = ensurePcbOutline(completePartialIntroduction(rawChapters.map((item, index) => {
     const id = String(item?.id || item?.number || index + 1).match(/^\d+/)?.[0] || String(index + 1);
@@ -2642,7 +2728,7 @@ function generationArtifactPlanIssues(artifacts = [], outline = project.paper.ou
   if (artifacts.some(item => item.type === 'hardware-block')) errors.push('不能另建重复的硬件总体框架图');
   if (!hasType('circuit', 'hardware')) errors.push('硬件设计缺少器件电路图');
   if (!hasType('software-architecture', 'software') || !hasType('flowchart', 'software')) errors.push('软件设计缺少结构图或流程图');
-  if (!hasType('test-table', 'test') || !hasType('result-image', 'test')) errors.push('测试内容缺少量化表格或功能展示图');
+  if (!hasType('test-table', 'test') || !hasType('result-image', 'test')) errors.push('测试内容缺少功能验证表或功能展示图');
   const functionalFlowcharts = artifacts.filter(item => item.type === 'flowchart' && (item.sourceFactIds || []).length);
   const resultImages = artifacts.filter(item => item.type === 'result-image');
   const testTables = artifacts.filter(item => item.type === 'test-table');
@@ -2668,7 +2754,7 @@ function generationArtifactPlanIssues(artifacts = [], outline = project.paper.ou
     const testCoverage = testTables.filter(item => (item.sourceFactIds || []).includes(id)).length;
     if (flowCoverage !== 1) errors.push(`功能“${name}”应恰好归入一条独立程序逻辑链，当前为${flowCoverage}条`);
     if (imageCoverage !== 1) errors.push(`功能“${name}”应恰好归入一个可观察展示场景，当前为${imageCoverage}个`);
-    if (testCoverage !== 1) errors.push(`功能“${name}”应恰好归入一张量化测试表，当前为${testCoverage}张`);
+    if (testCoverage !== 1) errors.push(`功能“${name}”应恰好归入一张功能验证表，当前为${testCoverage}张`);
   });
   artifacts.filter(item => item.required).forEach(item => {
     if (String(item.instruction || '').length < 12) errors.push(`${item.title}的生成要求缺失`);
@@ -2711,14 +2797,14 @@ function synchronizeAllArtifactPresentation() {
 }
 
 function desiredBodyChars() {
-  return Math.max(MIN_BODY_CHARS, Math.min(40000, Number(project?.paper?.materials?.targetBodyChars) || MIN_BODY_CHARS));
+  return Math.round(Math.max(3000, Number(project?.paper?.materials?.targetBodyChars) || DEFAULT_BODY_CHARS));
 }
 
 async function planOutlineForPaper(signal, { force = false } = {}) {
   const facts = project.paper.factSheet;
   const targetBodyChars = desiredBodyChars();
   const existing = project.paper.outlinePlanning || {};
-  const context = { title: project.title, facts, materials: project.paper.materials, targetBodyChars };
+  const context = { title: project.title, facts, materials: project.paper.materials, modelChanges: project.paper.modelChanges, targetBodyChars };
   const config = paperApiConfig();
   const stamp = inputStamp({ version: OUTLINE_POLICY_VERSION, context, model: config.reasoningModel || config.chatModel, provider: config.provider });
   if (!force && existing.status === 'ready' && existing.inputStamp === stamp && !outlinePlanIssues({ chapters: project.paper.outline, referenceUsage: existing.referenceUsage }).length) return;
@@ -2727,14 +2813,14 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   generation.phase = 'planning';
   generation.percent = 4;
   generation.activeRequestLabel = '规划论文结构';
-  generation.message = project.paper.materials.outlineReferenceText ? '正在理解参考目录的组织方式，并结合本项目调整章节结构' : `正在根据${targetBodyChars.toLocaleString('zh-CN')}字目标和项目重点规划目录`;
+  generation.message = effectiveReferenceText(context.materials) ? '正在理解参考目录的组织方式，并结合本项目调整章节结构' : `正在根据${targetBodyChars.toLocaleString('zh-CN')}字目标和项目重点规划目录`;
   project.paper.outlinePlanning = { status: 'planning', generatedAt: '', summary: generation.message, lastError: '', source: 'ai', inputRevision: '' };
   project.paper.outlineConfirmedAt = '';
   await saveGenerationCheckpoint();
 
   let plan = null;
   let rawPlan = null;
-  let source = project.paper.materials.outlineReferenceText?.trim() ? 'ai-reference' : 'local-default';
+  let source = effectiveReferenceText(context.materials) ? 'ai-reference' : 'local-default';
   const maxTokens = Math.min(14000, 6000 + parseReferenceOutline(effectiveReferenceText(context.materials)).units.length * 110);
   try {
     if (source === 'local-default') rawPlan = {summary:'采用默认目录，各章补充本章小结，并按项目内容安排三级标题',chapters:Prompts.buildProjectOutline({title:project.title,...facts,materials:project.paper.materials,targetBodyChars}),referenceUsage:[]};
@@ -2788,24 +2874,24 @@ async function confirmPins() {
 }
 
 const REFERENCE_DOMAIN_TERMS = Object.freeze([
-  '鱼缸','水质','养殖','水产','农业','灌溉','温室','家居','门禁','安防','消防','火灾','烟雾','燃气','老人','健康','医疗','心率','血氧','体温','跌倒','可穿戴',
+  '环境','温度','湿度','浇花','宠物','喂食','门锁','停车','车位','照明','晾衣','超声波','盲人','垃圾','风扇','水泵','鱼缸','水质','养殖','水产','农业','灌溉','温室','家居','门禁','安防','消防','火灾','烟雾','燃气','老人','健康','医疗','心率','血氧','体温','跌倒','可穿戴',
   '机器人','小车','循迹','避障','导航','无人机','视觉','图像','识别','边缘计算','人工智能','物联网','云平台','无线','通信','LoRa','NB-IoT','WiFi','蓝牙','ZigBee',
   '传感器','检测','监测','温湿度','光照','压力','液位','水位','浊度','pH','报警','电机','舵机','继电器','控制','电力','电网','储能','逆变','故障诊断','预测维护','FPGA','信号处理','嵌入式','单片机','STM32','ESP32',
 ]);
 
 const REFERENCE_DIRECTION_RULES = Object.freeze([
-  { query: /鱼缸|水质|养殖|水产|温室|灌溉|农业/, direction: /智慧农业|养殖/ },
-  { query: /家居|门禁|照明|窗帘|家庭/, direction: /智能家居|物联网/ },
+  { query: /鱼缸|水质|养殖|水产|温室|灌溉|农业|环境监测|大棚|浇花/, direction: /农业与环境|养殖/ },
+  { query: /家居|门禁|照明|窗帘|家庭|喂食|宠物|晾衣/, direction: /智能家居|物联网/ },
   { query: /老人|健康|医疗|心率|血氧|体温|跌倒|可穿戴/, direction: /健康监测|可穿戴|辅助设备/ },
-  { query: /机器人|小车|循迹|避障|导航|机械臂/, direction: /机器人|自主导航|智能小车/ },
+  { query: /机器人|小车|循迹|避障|导航|机械臂|车位|停车|车库/, direction: /移动设备与智能交通/ },
   { query: /视觉|图像|识别|摄像|边缘计算|人工智能/, direction: /边缘AI|机器视觉/ },
-  { query: /消防|火灾|烟雾|燃气|工业监测|能源控制/, direction: /消防安全|工业监测|能源控制/ },
+  { query: /消防|火灾|烟雾|燃气|工业监测|能源控制/, direction: /安全监测与预警/ },
   { query: /电网|电力|储能|逆变|变换器|充电/, direction: /电力电子|智能电网/ },
-  { query: /LoRa|NB-IoT|蓝牙|ZigBee|无线|通信|传感网络/i, direction: /无线通信|传感网络/ },
+  { query: /LoRa|NB-IoT|蓝牙|ZigBee|无线|通信|传感网络/i, direction: /通信与物联网/ },
   { query: /安全|加密|认证|入侵/, direction: /物联网安全/ },
   { query: /FPGA|信号处理|滤波|频谱/, direction: /信号处理|FPGA/ },
   { query: /故障|预测维护|工业物联网|设备状态/, direction: /工业物联网|预测维护/ },
-  { query: /传感|检测|监测|测量|采集/, direction: /传感器|检测系统/ },
+  { query: /传感|检测|监测|测量|采集/, direction: /传感与控制/ },
   { query: /单片机|STM32|ESP32|嵌入式|物联网/i, direction: /嵌入式|物联网系统/ },
 ]);
 
@@ -2819,10 +2905,43 @@ function normalizeReferenceText(value) {
 }
 
 function referenceScore(record, query) {
-  const source = `${record.direction} ${record.title} ${record.topics} ${record.source} ${record.authors}`;
+  const source = `${record.direction} ${record.title} ${record.topics} ${record.evidence||""} ${record.source} ${record.authors}`;
   const normalizedQuery = normalizeReferenceText(query);
   const normalizedSource = normalizeReferenceText(source);
+  const titleKey = normalizeReferenceText(record.title);
+  // 对场景和连续专业词组优先匹配，减少通用主控型号对结果的干扰。
+  const topic = String(query).slice(0,400).split(/基于|单片机|智能|设计|实现|系统|技术|装置|研究|应用|控制器|[的与及和]|[^\u3400-\u9fff]/).filter(v=>v.length>=2);
+  const phrases=new Set();
+  for(const word of topic) for(let n=2;n<=Math.min(5,word.length);n++){
+    for(let j=0;j<=word.length-n;j++) phrases.add(word.slice(j,j+n));
+  }
   let score = 0;
+  if(record.language==='外文'){
+    const matches=[
+      [/温湿度|温度|湿度|DHT|温室|大棚|环境监测/i,/温度|湿度|室内环境/],
+      [/电机|窗帘|转速|风扇|驱动|舵机|调速|步进/,/电机|转速|执行器|PID|张力控制|电动/],
+      [/网络|物联网|通信|远程|Wi-?Fi|MQTT|蓝牙|云平台|ESP|LoRa/i,/联网|无线通信|远程控制|远程监测|集中控制/],
+      [/按键|继电器|开关|限位|自动控制|自动化|联动|控制系统/,/集中控制|智能控制系统|PID控制|电动执行器/],
+      [/机器人|循迹|小车|导航|避障/,/机器人|路径规划|定位|自动化搬运/],
+      [/识别|视觉|摄像头|图像|OpenMV/i,/识别|目标|跟踪|检测算法|视觉/],
+      [/心率|血氧|呼吸|睡眠|穿戴|健康|跌倒/,/健康|穿戴|呼吸|运动想象|疲劳|睡眠/],
+      [/安全|烟雾|消防|气体|燃气|报警|火灾/,/故障|火灾|气体|异物|溺水/],
+      [/电压|充电|功耗|供电|电池|光伏|能源/,/电力|光伏|供能|能量|微电网/],
+      [/水质|水位|土壤|浇水|灌溉|农业/,/传感器|室内环境|农作物|湿度/],
+      [/传感器|采集|监测|测量/,/传感器|信号测量|监测系统/]
+    ];
+    const affinity=matches.filter(([q,t])=>q.test(query)&&t.test(record.topics)).length;
+    const exact=topic.some(term=>term.length>=2 && !/^(控制|自动|检测|设计|传感|功能)$/.test(term) && record.topics.includes(term));
+    const english=String(query).match(/[A-Za-z]{3,}/g)||[];
+    if(!affinity&&!exact&&!english.some(w=>record.title.toLowerCase().includes(w.toLowerCase())))return -1;
+    score+=affinity*42+(exact?36:0);
+  }
+  const common=/^(控制|检测|显示|监测|测量|传感|采集|自动|模块|数据|状态|功能|报警|软件|电路|硬件)$/;
+  for(const term of phrases){
+    if (common.test(term)) continue;
+    if(titleKey.includes(term))score+=term.length===2?20:term.length*12;
+    else if(normalizedSource.includes(term))score+=term.length*3;
+  }
   REFERENCE_DOMAIN_TERMS.forEach(term => {
     const key = term.toLowerCase();
     if (normalizedQuery.includes(normalizeReferenceText(key)) && normalizedSource.includes(normalizeReferenceText(key))) score += key.length >= 4 ? 16 : 11;
@@ -2832,7 +2951,7 @@ function referenceScore(record, query) {
   });
   const latinTokens = unique(String(query).match(/[A-Za-z][A-Za-z0-9-]{2,}/g) || []);
   latinTokens.forEach(token => { if (source.toLowerCase().includes(token.toLowerCase())) score += 10; });
-  if (/期刊论文/.test(record.type)) score += 8;
+  if (/期刊/.test(record.type)) score += 8;
   else if (/学位论文/.test(record.type)) score += 5;
   else if (/会议论文/.test(record.type)) score += 3;
   score += Math.max(0, Math.min(5, Number(record.year) - 2021));
@@ -2842,15 +2961,15 @@ function referenceScore(record, query) {
 
 function referenceLanguageTargets(count) {
   const total = clampReferenceCount(count);
-  const chinese = Math.round(total * 0.7);
+  const chinese = total-Math.min(REFERENCE_LIBRARY_META.foreignCount,Math.round(total*.3));
   return { total, chinese, foreign: total - chinese };
 }
 
 function rankedReferenceCandidates(query = referenceProjectQuery(), limit = 100) {
   const ranked = REFERENCE_LIBRARY.filter(referencePublicationReady).map(record => ({ record, score: referenceScore(record, query) }))
     .sort((left, right) => right.score - left.score || Number(right.record.year) - Number(left.record.year) || Number(right.record.citationCount) - Number(left.record.citationCount));
-  const chinese = ranked.filter(item => item.record.language === '中文').slice(0, Math.round(limit * 0.7));
-  const foreign = ranked.filter(item => item.record.language === '外文').slice(0, limit - chinese.length);
+  const chinese = ranked.filter(item => item.record.language === '中文').slice(0, limit-Math.min(REFERENCE_LIBRARY_META.foreignCount,Math.round(limit*.3)));
+  const foreign = ranked.filter(item => item.record.language === '外文' && item.score>=0).slice(0, limit - chinese.length);
   return [...chinese, ...foreign].sort((left, right) => right.score - left.score).map(item => item.record);
 }
 
@@ -2901,10 +3020,72 @@ function updateReferenceSelectedCount() {
   if (apply) apply.disabled = !checked;
 }
 
+function cnkiSource(record) {
+  return '<span class="source-note">'+(record.evidence?'摘要关键词　'+escapeHtml(record.evidence)+'　':'')+(record.excerpt?'摘要节选　'+escapeHtml(record.excerpt)+'　':'')+'<a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(record.url)+'">知网原条目 ↗</a></span>';
+}
+
+function authorNameReminder(records) {
+  const flagged = [];
+  records.forEach((record, i) => {
+    const parsed = record.authors ? record : Rules.parseReferences(record.formatted || '')[0];
+    const names = parsed?.authors;
+    if (names && /[a-z]/i.test(String(names)) && !/[\u3400-\u9fff]/.test(String(names)) && !fullAuthorNames(names)) flagged.push(i+1);
+  });
+  return flagged.length ? '第 ' + flagged.join('、') + ' 条作者姓名可能不完整，请对照知网补全。' : '';
+}
+
+function standaloneImportPreview() {
+  const records=readCnkiPaste($('standalone-paste').value);
+  const withSummary=records.filter(item=>item.abstract).length;
+  const now=new Date().getFullYear();
+  const old=records.filter(item=>{
+    const year=Number(Rules.parseReferences(item.formatted)[0]?.year);
+    return !year||year<now-4||year>now;
+  }).length;
+  $('standalone-paste-info').textContent = records.length
+    ? '识别 '+records.length+' 篇，含摘要 '+withSummary+' 篇。'+(old?'有 '+old+' 篇年份缺失或不在近五年内，请核对。':'')+authorNameReminder(records)
+    : '可先整理复制，原文献库不受影响。';
+  $('cnki-copy-pairs').disabled=!records.length;
+  $('cnki-send-pairs').disabled=!records.length||!project;
+  $('cnki-send-pairs').title=project ? '加入 '+project.name : '请先建立或打开论文项目';
+  return records;
+}
+
+function mergeCnkiPaste(){
+  if (!project || projectWorkBlocked()) return;
+  const el=$('cnki-paste-text'), records=readCnkiPaste(el.value);
+  const status=$('cnki-import-state');
+  if (!records.length) {status.textContent='请检查题录中是否有作者、题名、文献类型和年份。';return;}
+  capturePaperMaterials();
+  const m=project.paper.materials;
+  const byKey=m.abstractByCitation??={};
+  const prior=new Map(referenceTextEntries(m.referencesText).map(c=>[citationKey(c),c]));
+  for (const rec of records) {
+    const parsed=Rules.parseReferences(rec.formatted)[0];
+    const title=citationKey(rec.title||parsed?.title);
+    const same=title && Array.from(prior).find(([,c])=>{
+      const item=Rules.parseReferences(c)[0];
+      return citationKey(item?.title)===title && item?.year===parsed?.year && citationKey(item?.source)===citationKey(parsed?.source);
+    });
+    const key=same?.[0]||citationKey(rec.formatted);
+    if (rec.abstract) byKey[key]=rec.abstract;
+    if(!prior.has(key)) prior.set(key,rec.formatted);
+  }
+  $('paper-references').value=Array.from(prior.values(),(c,i)=>'['+(i+1)+'] '+c.replace(/^\s*\[\d+\]\s*/,'')).join('\n');
+  capturePaperMaterials();
+  const introId=findRoleChapter(project.paper.outline || [],'introduction')?.id || '1';
+  if(project.paper.chapters?.[introId]?.content){project.paper.chapters[introId].status='stale';project.paper.generation.status='stale';}
+  prepareReferenceRecords();
+  renderReferenceTool();persistProject({immediate:true});
+  status.textContent='已识别 '+records.length+' 篇，其中 '+records.filter(r=>r.abstract).length+' 篇带摘要。'+authorNameReminder(records);
+  el.value='';
+}
+
 function renderReferenceTool() {
   const materials = project?.paper?.materials;
   if (!materials) return;
   const enabled = materials.useReferencesInPaper !== false;
+  $('intake-ref-state').textContent = !enabled ? '已关闭' : materials.referencesText.trim() ? '已加入 '+referenceTextEntries(materials.referencesText).length+' 篇' : '按课题推荐 · 可粘贴知网摘要';
   const records = recommendedReferenceRecords();
   const status = $('reference-library-status');
   if (status) status.textContent = !enabled
@@ -2923,7 +3104,7 @@ function renderReferenceTool() {
   if (!records.length) { $('reference-result-list').innerHTML = ''; return; }
   const reasons = materials.referenceRecommendationReasons || {};
   $('reference-recommendation-summary').textContent = materials.referenceRecommendationSummary || (materials.referenceRecommendationSource === 'ai' ? 'AI已按题目、器件和功能筛选' : '已按本地相关性排序');
-  $('reference-result-list').innerHTML = records.map(record => `<label class="reference-result-item"><input type="checkbox" value="${escapeHtml(record.id)}" checked><span class="reference-result-copy"><strong>${escapeHtml(record.formatted)}</strong><span>${escapeHtml(reasons[record.id] || `${record.direction} · ${record.year}年 · ${record.language}`)}</span></span></label>`).join('');
+  $('reference-result-list').innerHTML = records.map(record => `<label class="reference-result-item"><input type="checkbox" value="${escapeHtml(record.id)}" checked><span class="reference-result-copy"><strong>${escapeHtml(record.formatted)}</strong><span>${escapeHtml(reasons[record.id] || `${record.direction} · ${record.year}年 · ${record.language}`)}</span>${cnkiSource(record)}</span></label>`).join('');
   updateReferenceSelectedCount();
 }
 
@@ -2945,6 +3126,7 @@ function updateStandaloneReferenceSelection({ save = true } = {}) {
 
 function renderStandaloneReferenceTool() {
   if (!$('standalone-reference-form')) return;
+  standaloneImportPreview();
   $('standalone-reference-title').value = standaloneReferenceState.title || '';
   $('standalone-reference-notes').value = standaloneReferenceState.notes || '';
   $('standalone-reference-count').value = String(clampReferenceCount(standaloneReferenceState.count));
@@ -2952,9 +3134,9 @@ function renderStandaloneReferenceTool() {
   const selectedIds = new Set(standaloneReferenceState.selectedIds || []);
   $('standalone-reference-result-status').textContent = records.length ? `${records.length}篇` : '等待推荐';
   $('standalone-reference-summary').textContent = standaloneReferenceState.summary || '填写题目后开始筛选。';
-  $('standalone-reference-library-status').textContent = `文献库共${REFERENCE_LIBRARY_META.count}篇；API不可用时自动使用本地相关性排序。`;
+  $('standalone-reference-library-status').textContent = `知网近五年 · 中文 ${REFERENCE_LIBRARY_META.count-REFERENCE_LIBRARY_META.foreignCount} 篇 · 外文 ${REFERENCE_LIBRARY_META.foreignCount} 篇。可离线按关键词推荐。`;
   $('standalone-reference-list').innerHTML = records.length
-    ? records.map(record => `<label class="reference-result-item"><input type="checkbox" value="${escapeHtml(record.id)}" ${selectedIds.has(record.id) ? 'checked' : ''}><span class="reference-result-copy"><strong>${escapeHtml(record.formatted)}</strong><span>${escapeHtml(standaloneReferenceState.reasons?.[record.id] || `${record.direction} · ${record.year}年 · ${record.language}`)}</span></span></label>`).join('')
+    ? records.map(record => `<label class="reference-result-item"><input type="checkbox" value="${escapeHtml(record.id)}" ${selectedIds.has(record.id) ? 'checked' : ''}><span class="reference-result-copy"><strong>${escapeHtml(record.formatted)}</strong><span>${escapeHtml(standaloneReferenceState.reasons?.[record.id] || `${record.direction} · ${record.year}年 · ${record.language}`)}</span>${cnkiSource(record)}</span></label>`).join('')
     : '<div class="reference-empty"><strong>尚未生成文献</strong><span>推荐结果会在这里逐篇显示，可勾选后复制。</span></div>';
   updateStandaloneReferenceSelection({ save: false });
 }
@@ -2999,7 +3181,8 @@ async function selectReferenceRecommendations({ title, devices = [], functions =
   let summary = '';
   let source = 'ai';
   try {
-    const candidatePayload = candidates.map(item => ({ id: item.id, type: item.type, direction: item.direction, language: item.language, year: item.year, authors: item.authors, title: item.title, source: item.source, topics: item.topics, citationCount: item.citationCount }));
+    if (!loadApiSettings().apiKey) throw new Error('使用本地筛选');
+    const candidatePayload = candidates.map(item => ({ id: item.id, type: item.type, direction: item.direction, language: item.language, year: item.year, authors: item.authors, title: item.title, source: item.source, topics: item.topics, abstractTerms:item.evidence, publicExcerpt:item.excerpt, citationCount: item.citationCount }));
     const raw = await callAi(Prompts.buildReferenceRecommendationMessages({ title, devices, functions, candidates: candidatePayload, count: target.total }), { reasoning: false, maxTokens: 6000, jsonMode: true, signal, requestLabel: '参考文献推荐', timeoutMs: 100000 });
     const result = await parseAiJson(raw, { signal, requestLabel: '参考文献推荐', maxTokens: 6000 });
     const candidateMap = new Map(candidates.map(item => [item.id, item]));
@@ -3014,8 +3197,9 @@ async function selectReferenceRecommendations({ title, devices = [], functions =
     summary = String(result.summary || '').trim();
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
+    setOperationStatus('idle', '');
     source = 'local';
-    summary = 'AI推荐暂不可用，已按题目关键词、方向、年份和文献类型完成本地筛选';
+    summary = '已按课题关键词、方向及年份在本地筛选';
   }
   const aiCount = selected.length;
   selected = balanceReferenceSelection(selected, candidates, target.total);
@@ -3053,7 +3237,8 @@ async function recommendReferences({ automatic = false, signal = null } = {}) {
   if (status) status.textContent = `正在从 ${REFERENCE_LIBRARY_META.count} 篇文献中筛选，请稍候`;
   try {
     const count = clampReferenceCount(materials.referenceRecommendationCount);
-    const { selected, reasons, source, summary } = await selectReferenceRecommendations({ title: project.title, devices: lines(materials.devicesText), functions: lines(materials.functionsText), notes: materials.sourceNotes, count, signal });
+    const resolved = resolveModels(materials, project.paper.modelChanges);
+    const { selected, reasons, source, summary } = await selectReferenceRecommendations({ title: project.title, devices: lines(resolved.devicesText), functions: lines(resolved.functionsText), notes: resolved.replace(materials.sourceNotes), count, signal });
     materials.referenceRecommendationIds = selected.map(item => item.id);
     materials.referenceRecommendationReasons = reasons;
     materials.referenceRecommendationSource = source;
@@ -3062,14 +3247,14 @@ async function recommendReferences({ automatic = false, signal = null } = {}) {
     if (automatic) mergeReferencesIntoText(selected);
     await persistProject({ immediate: true });
     renderReferenceTool();
-    if (!automatic) toast(source === 'local' ? `AI暂不可用，已在本地筛选 ${selected.length} 篇` : `已推荐 ${selected.length} 篇文献，请确认后加入`, source === 'local' ? 'info' : 'success');
+    if (!automatic) toast(source === 'local' ? `已在本地筛选 ${selected.length} 篇` : `已推荐 ${selected.length} 篇文献，请确认后加入`, source === 'local' ? 'info' : 'success');
     return selected;
   } finally {
     if (ownRequest) {
       requestController = null;
       requestTask = '';
     }
-    if (button) { button.disabled = false; button.removeAttribute('aria-busy'); button.textContent = 'AI推荐文献'; }
+    if (button) { button.disabled = false; button.removeAttribute('aria-busy'); button.textContent = '推荐文献'; }
     renderReferenceTool();
   }
 }
@@ -3112,7 +3297,7 @@ async function recommendStandaloneReferences(event) {
     standaloneReferenceState.updatedAt = nowIso();
     saveStandaloneReferenceState();
     renderStandaloneReferenceTool();
-    toast(result.source === 'local' ? 'AI暂不可用，已完成本地筛选' : '参考文献推荐完成', result.source === 'local' ? 'info' : 'success');
+    toast(result.source === 'local' ? '已完成本地筛选' : '参考文献推荐完成', result.source === 'local' ? 'info' : 'success');
   } catch (error) {
     if (error?.name !== 'AbortError') toast(error.message || '参考文献推荐失败', 'error');
   } finally {
@@ -3120,7 +3305,7 @@ async function recommendStandaloneReferences(event) {
     requestTask = '';
     button.disabled = false;
     button.removeAttribute('aria-busy');
-    button.textContent = 'AI推荐文献';
+    button.textContent = '推荐文献';
   }
 }
 
@@ -3180,7 +3365,7 @@ function prepareReferenceRecords() {
           publisher: ['M', 'S'].includes(documentType) ? library.source : '',
           doi: /^10\./.test(library.identifier) ? library.identifier : '',
           url: library.url,
-          region: library.language === '中文' ? 'domestic' : library.language === '外文' ? 'foreign' : 'unknown',
+          language: library.language, region: library.language === '中文' ? 'domestic' : 'unknown',
           formatted: library.formatted,
           raw: library.formatted,
           originalNumber: index + 1,
@@ -3196,7 +3381,9 @@ function prepareReferenceRecords() {
     if (!formatted && typeof Rules.formatReferenceRecord === 'function') {
       try { formatted = Rules.formatReferenceRecord(record); } catch (error) {}
     }
-    return { ...record, id: record.id || `ref-${index + 1}`, citationNumber: index + 1, formatted: String(formatted || '').replace(/^\s*\[\d+\]\s*/, '') };
+    const savedAbstract = project.paper.materials.abstractByCitation?.[citationKey(formatted)];
+    const src=REFERENCE_LIBRARY.find(x=>x.id===record.id);
+    return { ...record, abstract:savedAbstract || record.abstract || '', evidence:src?.evidence||'', excerpt:src?.excerpt||'', topics:src?.topics||'', id: record.id || `ref-${index + 1}`, citationNumber: index + 1, formatted: String(formatted || '').replace(/^\s*\[\d+\]\s*/, '') };
   });
   return project.paper.referenceRecords;
 }
@@ -3346,8 +3533,6 @@ function normalizeChapterText(value, chapter) {
     .replace(/[ \t]*(【非正文(?:·[^】]*)?】)[ \t]*/g, '\n\n$1\n\n')
     .replace(/[ \t]*(【非正文结束】)[ \t]*/g, '\n\n$1\n\n')
     .replace(/(^|\n)(表\s*\d+\s*[-－—.]\s*\d+\s+[^\n|]+)[ \t]*(?=\n\|)/g, '$1$2\n')
-    .replace(/上拉电阻(?:阻值|取值|采用|选用|为|是|\s|：|:)*\d+(?:\.\d+)?\s*k(?:Ω|欧姆)?/gi, '上拉电阻统一采用10 kΩ')
-    .replace(/\d+(?:\.\d+)?\s*k(?:Ω|欧姆)?(?:的)?上拉电阻/gi, '10 kΩ上拉电阻')
     .replace(/【非正文·图[^】]*(?:待插入|插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/【非正文·(?:待插入|此处插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/(【非正文·插图位置：[^】]+】)[\s\S]*?【非正文结束】/g, '$1\n【非正文结束】')
@@ -3656,17 +3841,22 @@ function chapterNeedsGeneration(chapter) {
   return !saved?.content || saved.inputRevision !== project.factRevision || ['stale', 'draft'].includes(saved.status);
 }
 
-function paperWritingMessages(messages, chapter = null) {
-  return isKimiWorkflow() ? withKimiContext(messages, project, chapter) : messages;
+function shareWritingBrief() {
+  return ['deepseek','kimi-k3'].includes(resolveAiProfile(paperApiConfig()).id);
 }
 
-async function prepareKimiWritingBrief(signal) {
-  if (!isKimiWorkflow()) return;
-  const stamp = inputStamp({ source: briefInput(project), model: paperApiConfig().chatModel, version: 2 });
+function paperWritingMessages(messages, chapter = null) {
+  return shareWritingBrief() ? withKimiContext(messages, project, chapter) : messages;
+}
+
+async function prepareWritingBrief(signal) {
+  if (!shareWritingBrief()) return;
+  const profile = resolveAiProfile(paperApiConfig(), true);
+  const stamp = inputStamp({ source: briefInput(project), model: profile.model, version: 4 });
   if (project.paper.writingBrief?.status === 'ready' && project.paper.writingBrief.inputStamp === stamp) return;
   const generation = project.paper.generation;
   generation.phase = 'planning';
-  generation.message = 'Kimi K3正在统一理解方案、引脚和程序，各章将共用这份依据';
+  generation.message = profile.label + ' 正在统一理解方案、引脚和程序，各章将共用这份依据';
   generation.activeRequestLabel = '统一资料理解';
   project.paper.writingBrief = { status: 'analyzing', inputStamp: stamp };
   await saveGenerationCheckpoint();
@@ -3740,10 +3930,10 @@ async function generateOneChapter(chapter, signal) {
   };
   const raw = reusableDraft ? savedDraft.content : await callAi(paperWritingMessages(Prompts.buildChapterMessages({ project, chapter, outline: project.paper.outline, artifacts: project.paper.artifacts, completedDigest: completedDigest() }), chapter), {
     reasoning, maxTokens, signal, requestLabel: chapterProgressLabel(chapter, '写作'), task: 'chapter',
-    onPartial: isKimiWorkflow() ? text => saveDraft(text) : null,
+    onPartial: text => saveDraft(text),
   });
   let content = synchronizePaperOrganization(normalizeChapterText(raw, chapter),chapter,project.paper.outline);
-  if (countBodyChars(content) < 700) throw new Error(`第${chapter.id}章返回内容过短，未覆盖已保存内容`);
+  if (countBodyChars(content) < Math.min(700,(chapter.targetCharacters || 1500)*.55)) throw new Error(`第${chapter.id}章返回内容过短，未覆盖已保存内容`);
   // Save before repair: pausing or losing the network during repair must not discard returned prose.
   await saveDraft(content, true);
   try {
@@ -3758,7 +3948,7 @@ async function generateOneChapter(chapter, signal) {
     await saveGenerationCheckpoint();
   }
   content = synchronizePaperOrganization(synchronizeArtifactPresentation(content, (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id)),chapter,project.paper.outline);
-  if (countBodyChars(content) < 700) throw new Error(`第${chapter.id}章返回内容过短，未覆盖已保存内容`);
+  if (countBodyChars(content) < Math.min(700,(chapter.targetCharacters || 1500)*.55)) throw new Error(`第${chapter.id}章返回内容过短，未覆盖已保存内容`);
   project.paper.chapters[chapter.id] = {
     id: chapter.id,
     title: chapter.title,
@@ -3777,7 +3967,7 @@ async function generateOneChapter(chapter, signal) {
 
 async function expandBodyIfNeeded(signal) {
   let passes = 0;
-  const requiredBodyChars = desiredBodyChars();
+  const requiredBodyChars = Math.ceil(desiredBodyChars() * .95);
   while (totalBodyChars() < requiredBodyChars && passes < 3) {
     passes += 1;
     const candidates = project.paper.outline.filter(chapter => ['hardware', 'software', 'test'].some(role => hasChapterRole(chapter, role)) && project.paper.chapters[chapter.id]?.content);
@@ -3886,7 +4076,7 @@ function applyAuditRepairs(audit) {
 async function runFinalAudit(signal, { allowRepairs = false, publishAsFinal = false } = {}) {
   const generation = project.paper.generation;
   const auditStamp = inputStamp({ messages: Prompts.buildAuditMessages(project), model: paperApiConfig().reasoningModel || paperApiConfig().chatModel });
-  if (isKimiWorkflow() && publishAsFinal && project.paper.quality.auditInputStamp === auditStamp && generation.auditCompleted) {
+  if (publishAsFinal && project.paper.quality.auditInputStamp === auditStamp && generation.auditCompleted) {
     // The exact same final manuscript was already reviewed. Reuse only an identical snapshot.
     project.paper.quality.auditStage = 'final';
     await saveGenerationCheckpoint();
@@ -3955,8 +4145,9 @@ function localQualityIssues() {
   const outline = project.paper.outline || [];
   const chapters = project.paper.chapters || {};
   const bodyChars = totalBodyChars();
-  const requiredBodyChars = desiredBodyChars();
-  if (bodyChars < requiredBodyChars) issues.push({ id: 'body-length', severity: 'blocking', chapterId: '', message: `正文有效字数为${bodyChars.toLocaleString('zh-CN')}，少于设定目标${requiredBodyChars.toLocaleString('zh-CN')}字` });
+  const requiredBodyChars = Math.ceil(desiredBodyChars() * .95);
+  if (bodyChars > Math.ceil(desiredBodyChars()*1.05)) issues.push({id:'body-long',severity:'warning',chapterId:'',message:'正文超过目标字数的 105%，建议精简重复说明'});
+  if (bodyChars < requiredBodyChars) issues.push({ id: 'body-length', severity: 'blocking', chapterId: '', message: `正文有效字数为${bodyChars.toLocaleString('zh-CN')}，低于目标范围下限${requiredBodyChars.toLocaleString('zh-CN')}字` });
   outline.forEach(chapter => {
     const saved = chapters[chapter.id];
     if (!saved?.content || saved.inputRevision !== project.factRevision) issues.push({ id: `missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章尚未按当前资料生成完成` });
@@ -3977,6 +4168,10 @@ function localQualityIssues() {
     duplicateHeadingIssues(text).forEach((message, index) => issues.push({ id: `duplicate-heading-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     consecutiveVisualIssues(text).forEach((message, index) => issues.push({ id: `visual-spacing-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     longProseParagraphIssues(text).forEach((message, index) => issues.push({ id: `paragraph-length-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
+    styleWarnings(text).forEach((message, index) => issues.push({
+      id: 'style-' + chapter.id + '-' + index, severity: 'warning', chapterId: chapter.id,
+      message, repairable: false,
+    }));
     const missingHeadings = missingRequiredHeadings(chapter, text);
     if (missingHeadings.length) issues.push({ id: `headings-missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章缺少目录标题：${missingHeadings.join('、')}` });
     if(hasChapterRole(chapter,'introduction')) organizationCoverageIssues(text,outline).forEach((message,index)=>issues.push({id:`organization-missing-${index}`,severity:'blocking',chapterId:chapter.id,message}));
@@ -4016,20 +4211,15 @@ function localQualityIssues() {
   const testChapter = findRoleChapter(outline,'test');
   if (testChapter) {
     const text = String(chapters[testChapter.id]?.content || '');
-    if (!/^\s*\|.*\|\s*$/m.test(text)) issues.push({ id: 'test-table', severity: 'blocking', chapterId: testChapter.id, message: '测试章节缺少量化数据表格' });
-    if (!/\d+(?:\.\d+)?\s*(?:s|ms|%|℃|V|mA|次|h|小时|秒|毫秒)/i.test(text)) issues.push({ id: 'test-data', severity: 'blocking', chapterId: testChapter.id, message: '测试章节缺少响应时间、误差、成功率或稳定性等量化数据' });
+    if (!/^\s*\|.*\|\s*$/m.test(text)) issues.push({ id: 'test-table', severity: 'blocking', chapterId: testChapter.id, message: '测试章节缺少功能验证表' });
+    if ((!project.paper.materials?.testInfo?.trim() || /^(无|暂无|没有|未测|没有测试|未提供|无数据|无测试数据)[。 ]*$/.test(project.paper.materials.testInfo.trim())) && /实测(?:结果|表明|得到|为)|测得.{0,10}\d|(?:成功率|通过率|准确率|丢包率)[^\n。]{0,8}\d+(?:\.\d+)?%|实测值[^\n]*\|/.test(text)) {
+      issues.push({ id: 'test-data', severity: 'blocking', chapterId: testChapter.id, message: '未提供实测依据，请按功能写操作、预期响应及判定标准，删除无依据的测量结论' });
+    }
   }
 
   for (const hardwareChapter of outline.filter(chapter => hasChapterRole(chapter, 'hardware'))) {
     const text = String(chapters[hardwareChapter.id]?.content || '');
     if (!hasChapterRole(hardwareChapter, 'overall') && /【非正文·Mermaid图：[^】]*(?:系统硬件组成|硬件总体结构|硬件框架)[^】]*】/.test(text)) issues.push({ id: `hardware-duplicate-framework-${hardwareChapter.id}`, severity: 'blocking', chapterId: hardwareChapter.id, message: '硬件电路小节不应重复总体框架图，只保留总体方案中的一张系统总体功能框架图' });
-    if (/2\.8\s*寸\s*TFT/i.test(text)) issues.push({ id: 'hardware-tft-size', severity: 'blocking', chapterId: hardwareChapter.id, message: '硬件章节仍出现2.8寸TFT，应统一为1.8寸TFT' });
-    const pullupValues = [
-      ...[...text.matchAll(/上拉电阻[^。\n]{0,18}?(\d+(?:\.\d+)?)\s*k(?:Ω|欧姆)/gi)].map(match => Number(match[1])),
-      ...[...text.matchAll(/(\d+(?:\.\d+)?)\s*k(?:Ω|欧姆)[^。\n]{0,18}?上拉电阻/gi)].map(match => Number(match[1])),
-    ];
-    if (pullupValues.some(value => value !== 10)) issues.push({ id: 'hardware-pullup', severity: 'blocking', chapterId: hardwareChapter.id, message: '上拉电阻阻值没有统一为10 kΩ' });
-    if (hardwareChapter.id === findRoleChapter(outline,'hardware')?.id && !is51Controller(project.paper.factSheet.controller) && !/(?:5\s*V|5V).*(?:板载稳压|稳压).*(?:3\.3\s*V|3.3V)/s.test(text)) issues.push({ id: 'hardware-power-default', severity: 'blocking', chapterId: hardwareChapter.id, message: '硬件章节缺少开发板5V输入经板载稳压获得3.3V的供电说明' });
     if (/\|[^\n|]*信号方向[^\n|]*\|/.test(text)) issues.push({ id: 'pin-table-direction', severity: 'blocking', chapterId: hardwareChapter.id, message: '引脚关系表不应包含“信号方向”列' });
   }
 
@@ -4038,10 +4228,13 @@ function localQualityIssues() {
   const expectedRefs = project.paper.referenceRecords?.length || 0;
   const citations = [...introText.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1]));
   const nonIntroCitation = outline.filter(item => item.id !== intro?.id).some(item => /\[\d+\]/.test(chapters[item.id]?.content || ''));
+  if (expectedRefs && citationOutsideReview(introText)) issues.push({id:'review-citation',severity:'blocking',chapterId:intro?.id||'1',message:'请将引用移至第一章国内外研究现状小节'});
   if (nonIntroCitation) issues.push({ id: 'citation-boundary', severity: 'blocking', chapterId: '', message: '参考文献引用出现在第一章以外的章节' });
   if (expectedRefs && citations.length !== expectedRefs) issues.push({ id: 'citation-count', severity: 'blocking', chapterId: intro?.id || '1', message: `第一章应依次引用${expectedRefs}篇文献，当前识别到${citations.length}处` });
   if (citations.some((number, index) => number !== index + 1) || new Set(citations).size !== citations.length) issues.push({ id: 'citation-order', severity: 'blocking', chapterId: intro?.id || '1', message: '正文引用编号没有按[1]、[2]顺序且每篇只引用一次' });
   if (/\[\d+\s*[-,，、]\s*\d+\]|\[\d+\]\s*\[\d+\]/.test(introText)) issues.push({ id: 'citation-group', severity: 'blocking', chapterId: intro?.id || '1', message: '存在一处同时引用多篇文献的情况' });
+  const namesNotice = authorNameReminder(project.paper.referenceRecords || []);
+  if (namesNotice) issues.push({id:'reference-author-names', severity:'warning', chapterId:'',message:namesNotice,repairable:false});
   if (typeof Rules.validateReferences === 'function') {
     try {
       const referenceResult = Rules.validateReferences({ references: project.paper.referenceRecords || [], chapters, requireAllSelected: true });
@@ -4052,6 +4245,11 @@ function localQualityIssues() {
     }
   }
   if (!project.paper.titleEn || !/[A-Za-z]{3}/.test(project.paper.titleEn) || /[\u3400-\u9fff]/.test(project.paper.titleEn)) issues.push({ id: 'english-title', severity: 'blocking', chapterId: '', message: '英文论文题目尚未正确生成' });
+  for (const [name, value] of [['中文摘要', project.paper.abstractCn], ['英文摘要', project.paper.abstractEn]]) {
+    styleWarnings(value).forEach((message, index) => issues.push({
+      id: 'style-' + name + '-' + index, severity: 'warning', chapterId: '', message: name + ' · ' + message, repairable: false,
+    }));
+  }
   if (!project.paper.abstractCn || !project.paper.abstractEn) issues.push({ id: 'abstract', severity: 'warning', chapterId: '', message: '中英文摘要尚未生成完成' });
   if (!project.paper.keywords || !project.paper.keywordsEn) issues.push({ id: 'keywords-bilingual', severity: 'blocking', chapterId: '', message: '中英文关键词尚未完整生成' });
   const keywordsCn = String(project.paper.keywords || '').split(/[；;]/).map(item => item.trim()).filter(Boolean);
@@ -4147,18 +4345,19 @@ async function repairChapterBlockingIssues(chapter, problems, signal) {
   const before = saved.content;
   const beforeCount = localQualityIssues().filter(issue => issue.severity === 'blocking' && issue.chapterId === chapter.id).length;
   const referenceSnapshot = hasChapterRole(chapter, 'introduction') ? { records: clone(project.paper.referenceRecords || []), text: project.paper.materials.referencesText } : null;
-  const raw = isKimiWorkflow() ? await requestKimiChapterRepair(chapter, before, problems, signal) : await callAi([
+  const usePatch = isKimiWorkflow() || (resolveAiProfile(paperApiConfig()).id === 'deepseek' && problems.length <= 3);
+  const raw = usePatch ? await requestKimiChapterRepair(chapter, before, problems, signal) : await callAi([
     {
       role: 'system',
       content: `你是单片机本科论文重点问题修复编辑。只修复problems列出的重点问题，保持本章全部有效正文、目录标题顺序、确认器件、引脚和功能不变，输出修复后的完整本章正文，不输出章标题、解释或评价。
 
-必须执行：删除重复和系统未完成式表述；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，通常120至300字，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于80字的实质分析段落；artifacts中的每张图按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”；器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，主干自上而下、最多9个节点和2个判断节点；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，测试必须有量化表格；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。除51单片机外主控按最小系统开发板描述，5V输入经板载稳压得到3.3V，所有模块共地，凡上拉电阻统一10 kΩ，TFT统一1.8寸。禁止新增标题、器件、引脚、功能或文献。`,
+必须执行：删除重复和系统未完成式表述；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，通常120至300字，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于80字的实质分析段落；artifacts中的每张图按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”；器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、最多9个节点和2个判断节点；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
     },
     { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, responsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), problems, confirmedFacts: project.paper.factSheet, artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id), references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], existingChapter: before }, null, 2) },
   ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, '修复重点问题'), timeoutMs: 150000 });
   const candidate = normalizeChapterText(raw, chapter);
   const normalizedCandidate = synchronizePaperOrganization(synchronizeArtifactPresentation(candidate, (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id)),chapter,project.paper.outline);
-  if (countBodyChars(normalizedCandidate) < Math.max(700, Math.floor(countBodyChars(before) * 0.78))) return false;
+  if (countBodyChars(normalizedCandidate) < Math.max(Math.min(700,(chapter.targetCharacters || 1500)*.55), Math.floor(countBodyChars(before) * 0.78))) return false;
   saved.content = normalizedCandidate;
   if (hasChapterRole(chapter, 'introduction')) synchronizeReferenceOrder();
   const afterCount = localQualityIssues().filter(issue => issue.severity === 'blocking' && issue.chapterId === chapter.id).length;
@@ -4234,8 +4433,24 @@ function renderQuality(quality = currentQualityReport()) {
   $('quality-summary').textContent = issues.length
     ? `${quality.bodyChars?.toLocaleString('zh-CN') || 0}字 · 最终仍有${blockers ? `${blockers}项重点问题` : ''}${blockers && warningCount ? '和' : ''}${warningCount ? `${warningCount}项提醒` : ''}`
     : '论文最终检查通过';
+  const filters = $('quality-filters');
+  filters.hidden = !issues.length;
+  const kinds = issues.map(issue => issue.severity === 'blocking' ? 'blocking' : /^style-/.test(issue.id || '') ? 'style' : 'other');
+  const active = kinds.includes(filters.dataset.selected) ? filters.dataset.selected : 'all';
+  filters.replaceChildren();
+  for (const [key, label] of [['all','全部'],['blocking','重点问题'],['style','写作建议'],['other','其他提醒']]) {
+    const count = key === 'all' ? kinds.length : kinds.filter(kind => kind === key).length;
+    if (!count) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label + ' ' + count;
+    button.setAttribute('aria-pressed',String(active === key));
+    button.addEventListener('click', () => { filters.dataset.selected = key; renderQuality(quality); });
+    filters.append(button);
+  }
+  const visibleIssues = issues.filter((issue, index) => active === 'all' || active === kinds[index]);
   $('quality-issues').innerHTML = issues.length
-    ? issues.map(issue => `<div class="quality-issue"><span class="issue-tag ${issue.severity === 'blocking' ? 'is-danger' : ''}">${issue.severity === 'blocking' ? '重点' : '提醒'}</span><span>${issue.chapterId ? `第${escapeHtml(issue.chapterId)}章：` : ''}${escapeHtml(issue.message)}</span></div>`).join('')
+    ? visibleIssues.map(issue => `<div class="quality-issue"><span class="issue-tag ${issue.severity === 'blocking' ? 'is-danger' : ''}">${issue.severity === 'blocking' ? '重点' : '提醒'}</span><span>${issue.chapterId ? `第${escapeHtml(issue.chapterId)}章：` : ''}${escapeHtml(issue.message)}</span></div>`).join('')
     : '<p class="quality-pass"><span aria-hidden="true">✓</span> 论文最终检查通过</p>';
 }
 
@@ -4294,7 +4509,7 @@ async function generatePaper() {
       await recommendReferences({ automatic: true, signal: requestController.signal });
     }
     prepareReferenceRecords();
-    await prepareKimiWritingBrief(requestController.signal);
+    await prepareWritingBrief(requestController.signal);
     await planOutlineForPaper(requestController.signal, { force: previousStatus === 'completed' });
     const artifactErrors = prepareGenerationArtifacts();
     if (artifactErrors.length) throw new Error(`论文图表要求建立失败：${artifactErrors[0]}`);
@@ -4302,7 +4517,9 @@ async function generatePaper() {
     generation.activeRequestLabel = '准备分章写作';
     generation.message = '论文结构和图表要求已建立，正在按规划篇幅逐章生成';
     await saveGenerationCheckpoint();
-    for (const chapter of project.paper.outline) {
+    // 先完成正文设计与验证，最后让绪论按实际章节回填结构与研究内容。
+    const writingOrder = [...project.paper.outline].sort((a,b)=>Number(hasChapterRole(a,'introduction'))-Number(hasChapterRole(b,'introduction')));
+    for (const chapter of writingOrder) {
       if (requestController.signal.aborted) throw requestController.signal.reason || new DOMException('已暂停', 'AbortError');
       if (!chapterNeedsGeneration(chapter)) continue;
       await generateOneChapter(chapter, requestController.signal);
@@ -4375,7 +4592,7 @@ async function generatePaper() {
     generation.activeRequestLabel = '';
     generation.completedAt = nowIso();
     const blockers = project.paper.quality.issues.filter(item => item.severity === 'blocking').length;
-    generation.message = blockers ? `论文已生成并自动修复，仍有${blockers}项需要根据实物确认` : project.paper.quality.issues.length ? `论文已生成并自动修复，另有${project.paper.quality.issues.length}项普通提醒` : '论文最终检查通过';
+    generation.message = blockers ? `审阅稿已生成，仍有${blockers}项重点问题需要核对` : project.paper.quality.issues.length ? `审阅稿已生成，另有${project.paper.quality.issues.length}项普通提醒` : '论文最终检查通过';
     generation.lastError = '';
     await saveGenerationCheckpoint();
     toast('论文已生成，正在准备DOCX', 'success');
@@ -4423,8 +4640,10 @@ async function exportPaper(options = {}) {
       const saved = project.paper.chapters[chapter.id];
       return { id: chapter.id, title: chapter.title, content: saved?.content || '【当前稿说明：本章尚未生成】' };
     });
-    const complete = completed === project.paper.outline.length;
+    const complete = completed === project.paper.outline.length && completed>0 && project.paper.generation?.status==='completed' && !project.paper.quality?.issues?.some(i=>i.severity==='blocking') && !project.paper.outline.some(c=>project.paper.chapters[c.id]?.status==='stale');
+    const images = await paperImages(project);
     const blob = await globalThis.PaperDocx.buildPaperDocx({
+      images,wps:true,
       title: project.title,
       titleEn: project.paper.titleEn,
       abstractCn: project.paper.abstractCn,
@@ -4435,7 +4654,7 @@ async function exportPaper(options = {}) {
       chapters,
       references: project.paper.referenceRecords,
     });
-    const suffix = complete ? '完整论文' : `论文当前稿_已完成${completed}章`;
+    const suffix = complete ? '论文审阅稿' : `论文当前稿_已完成${completed}章`;
     downloadBlob(blob, `${safeFilename(project.title)}_${suffix}.docx`);
     if (!options.automatic) toast('DOCX已下载，可在WPS中继续编辑', 'success');
     return true;
@@ -4458,6 +4677,26 @@ function navigatePaperStep(step) {
 }
 
 function bindEvents() {
+  mountIntake();
+  mountWorkbench(openNewProjectDialog);
+  $('cnki-import').addEventListener('click',mergeCnkiPaste);
+  $('standalone-paste').addEventListener('input',standaloneImportPreview);
+  $('cnki-copy-pairs').addEventListener('click',async()=>{
+    const records=standaloneImportPreview();
+    const pairs=records.map((r,i)=>'['+(i+1)+'] '+r.formatted+(r.abstract?'\n摘要：'+r.abstract:'')).join('\n\n');
+    if(!pairs)return;
+    try{await navigator.clipboard.writeText(pairs);toast('题录和摘要已复制','success');}
+    catch{$('standalone-paste').value=pairs;$('standalone-paste').select();toast('已选中整理结果，按 Ctrl+C 复制','info');}
+  });
+  $('cnki-send-pairs').addEventListener('click',()=>{
+    if(!project||projectWorkBlocked()||requestController)return toast('请在当前任务结束后加入论文','info');
+    const el=$('cnki-paste-text');
+    const draft=el.value;
+    el.value=$('standalone-paste').value;
+    mergeCnkiPaste();
+    el.value=draft;
+    toast('已整理到「'+project.name+'」的参考文献中','success');
+  });
   document.addEventListener('click', async event => {
     const routeButton = event.target.closest('[data-route]');
     if (routeButton) { setRoute(routeButton.dataset.route); return; }
@@ -4493,6 +4732,9 @@ function bindEvents() {
     $('btn-toggle-api-key').setAttribute('aria-label', visible ? '显示API Key' : '隐藏API Key');
   });
   $('api-provider').addEventListener('change', applyProviderPreset);
+  $('deepseek-mode').addEventListener('change', chooseModelMode);
+  for (const field of ['api-url','api-chat-model','api-reasoning-model']) $(field).addEventListener('input', syncModelChoice);
+  $('settings-form').addEventListener('input', () => { $('api-test-status').textContent = '尚未测试'; });
 
   $('scheme-form').addEventListener('submit', generateScheme);
   $('scheme-form').addEventListener('input', captureScheme);
@@ -4516,6 +4758,7 @@ function bindEvents() {
     if (event.target.type === 'file' || ['code-file-search', 'paper-scheme-source', 'paper-scheme-text'].includes(event.target.id)) return;
     capturePaperMaterials({ invalidate: true });
     renderMaterialSummary();
+    if (event.target.id === 'paper-devices' && project?.paper?.materials?.schematicFiles?.length) renderSchematicFileList();
     if (['paper-references', 'paper-use-references', 'paper-reference-count'].includes(event.target.id)) renderReferenceTool();
   });
   $('btn-recommend-references').addEventListener('click', () => recommendReferences());
@@ -4540,6 +4783,7 @@ function bindEvents() {
   });
   $('btn-standalone-clear-results').addEventListener('click', clearStandaloneReferenceResults);
   $('btn-copy-standalone-references').addEventListener('click', copyStandaloneReferences);
+  $('paper-project-folder').addEventListener('change', readCodeFiles);
   $('paper-code-folder').addEventListener('change', readCodeFiles);
   $('code-file-search').addEventListener('input', () => renderCodeFileList(project?.paper?.materials?.codeFiles || []));
   $('code-file-list').addEventListener('click', event => {
