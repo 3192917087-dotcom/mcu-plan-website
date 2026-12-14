@@ -15,17 +15,32 @@ const fixture = {
   try {
     const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'reduce'});
     await context.addInitScript(()=>localStorage.setItem('mcu-paper-studio-v2.api-settings',JSON.stringify({provider:'compatible',apiUrl:'https://mock-api.example/v1/chat/completions',apiKey:'local-test-key',chatModel:'test-model',reasoningModel:'test-model'})));
-    let mode='normal', mockCalls=0, externalPosts=0;
+    let mode='normal', mockCalls=0, externalPosts=0, firstChapter=null;
     await context.route('**/*', async route=>{
       if(route.request().method()!=='POST') return route.continue();
       if(!route.request().url().startsWith('https://mock-api.example/')) {externalPosts++;return route.abort();}
       const body=route.request().postDataJSON();
       const isHardware=body.messages?.some(m=>m.content?.includes('你是单片机项目硬件事实整理工程师'));
+      if (!isHardware && mode==='pending') {
+        for (const message of body.messages || []) {
+          if (message.role !== 'user') continue;
+          try {
+            const data = JSON.parse(message.content);
+            if (data.chapter && data.confirmedFacts?.pinMappings) firstChapter ||= data;
+          } catch { /* not every request has a JSON body */ }
+        }
+        const response=await context.request.post('http://127.0.0.1:8765/mock/chat',{data:body});
+        return route.fulfill({response});
+      }
       let content='连接正常';
       if(isHardware) {
         mockCalls++;
         const response=structuredClone(fixture);
-        if(mode==='pending') response.mappings.find(m=>m.device==='DHT11'&&m.signal==='DATA').pin='待确认';
+        if(mode==='pending') {
+          response.mappings.find(m=>m.device==='DHT11'&&m.signal==='DATA').pin='待确认';
+          response.conflicts=['原理图缺少电源电路，请确认供电方式','传感器接线与程序冲突'];
+          response.powerNotes=['主控使用3.3V供电'];
+        }
         content=JSON.stringify(mode==='empty'?{}:response);
       }
       await route.fulfill({json:{choices:[{message:{role:'assistant',content},finish_reason:'stop'}]}});
@@ -81,8 +96,32 @@ const fixture = {
     mode='pending';
     await page.locator('#btn-reanalyze-pins').click();
     await page.waitForFunction(()=>document.querySelector('#pin-mapping-body [data-mapping-id="mapping-0"] select')?.value==='待确认');
-    assert.match(await page.locator('#pin-conflict-summary').innerText(),/尚未选择引脚/);
+    const notice=await page.locator('#pin-conflict-summary').innerText();
+    assert.match(notice,/尚未确定引脚/);
+    assert.match(notice,/传感器接线与程序冲突/);
+    assert.doesNotMatch(notice,/缺少电源电路/);
+    assert.ok(await page.locator('#default-power-note').isVisible());
+    await page.locator('#btn-confirm-pins').click();
+    await page.locator('#btn-start-generation').waitFor({state:'visible',timeout:4500});
+    const saved=await page.evaluate(async()=>{const s=await import('./storage.js?v=20261118-1');return s.getProject(s.getActiveProjectId());});
+    assert.equal(saved.paper.preflight.issues.length,0);
+    assert.ok(!saved.paper.preflight.warnings.some(item=>/电源控制继电器缺少/.test(item.message)));
+    assert.ok(await page.locator('#generation-reminders').isVisible());
+    assert.equal(saved.paper.factSheet.powerInputDefaulted,true);
+    assert.match(saved.paper.factSheet.powerNotes.join(' '),/外部 5V.*3.3V/);
+    assert.ok(saved.paper.factSheet.mappings.some(row=>row.pin==='待确认'));
+    await page.reload();
+    await page.locator('#btn-start-generation').waitFor({state:'visible',timeout:4500});
+    await page.locator('#btn-start-generation').click();
+    for (let i=0; i<80 && !firstChapter; i++) await page.waitForTimeout(150);
+    await page.locator('#btn-pause-generation').click({timeout:3000});
+    await context.unrouteAll({behavior:'wait'});
+    assert.ok(firstChapter, await page.locator('#generation-message').innerText());
+    assert.match(firstChapter.confirmedFacts.powerNotes.join(' '),/外部 5V/);
+    assert.ok(!firstChapter.confirmedFacts.pinMappings.some(row=>row.pin==='待确认'));
+    const run=await page.evaluate(async()=>{const s=await import('./storage.js?v=20261118-1');return s.getProject(s.getActiveProjectId());});
+    assert.ok(!run.paper.artifacts.some(item=>/供电电路图/.test(item.title)));
     assert.deepEqual(errors,[]);assert.equal(externalPosts,0);
-    console.log(JSON.stringify({status:'passed',checks:5,mockCalls,paidApiCalls:0}));
+    console.log(JSON.stringify({status:'passed',checks:9,mockCalls,paidApiCalls:0}));
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

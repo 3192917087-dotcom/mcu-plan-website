@@ -374,7 +374,7 @@
 
             <section class="step-panel" data-paper-panel="pins">
               <div class="result-toolbar">
-                <div><span class="status-badge" id="pin-status">等待分析</span><h2>确认器件并选择引脚</h2><p>请对照原理图和程序逐项核对引脚，再确认生成论文。</p></div>
+                <div><span class="status-badge" id="pin-status">等待分析</span><h2>确认器件并选择引脚</h2><p>可对照原理图和程序修改引脚，也可以先生成论文。</p></div>
                 <button class="button button-secondary" id="btn-reanalyze-pins" type="button">重新分析</button>
               </div>
               <p id="model-changes" role="status" hidden></p>
@@ -383,13 +383,14 @@
               <div class="conflict-summary" id="pin-conflict-summary" hidden></div>
               <div class="pin-table-wrap"><table class="pin-table"><thead><tr><th>器件</th><th>接口</th><th>信号</th><th>引脚</th><th>状态</th><th><span class="sr-only">操作</span></th></tr></thead><tbody id="pin-mapping-body"></tbody></table></div>
               <button class="inline-add" id="btn-add-mapping" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加遗漏的器件或信号</button>
+              <p id="default-power-note" hidden>未注明整机供电，默认按外部 5V 输入设计。可在「其他说明」中指定供电方式后重新分析。</p>
               <details class="compact-details"><summary>供电与固定通信说明</summary><div id="hardware-notes"></div></details>
-              <div class="panel-footer"><button class="button button-secondary" type="button" data-paper-step="materials">返回资料</button><button class="button button-primary" id="btn-confirm-pins" type="button">确认并进入论文生成</button></div>
+              <div class="panel-footer"><button class="button button-secondary" type="button" data-paper-step="materials">返回资料</button><button class="button button-primary" id="btn-confirm-pins" type="button">进入论文生成</button></div>
             </section>
 
             <section class="step-panel" data-paper-panel="generate">
               <div class="generation-header">
-                <div><span class="status-badge" id="generation-status">尚未开始</span><h2 id="generation-title">准备生成论文</h2><p id="generation-message">点击开始后，系统会先根据字数、器件和功能规划目录，再逐章写作并保存。</p></div>
+                <div><span class="status-badge" id="generation-status">尚未开始</span><h2 id="generation-title">准备生成论文</h2><details id="generation-reminders" class="compact-details" hidden><summary>核对提醒</summary><ul></ul></details><p id="generation-message">点击开始后，系统会先根据字数、器件和功能规划目录，再逐章写作并保存。</p></div>
                 <div class="generation-time"><span>已用时间</span><strong id="generation-elapsed">00:00</strong></div>
               </div>
 
@@ -484,6 +485,6 @@
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
   <script src="docx-export.js?v=20261214-1"></script>
-  <script type="module" src="app.js?v=20261214-2"></script>
+  <script type="module" src="app.js?v=20261215-1"></script>
 </body>
 </html>

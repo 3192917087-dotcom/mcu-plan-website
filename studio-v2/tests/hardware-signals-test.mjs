@@ -30,7 +30,7 @@ checks++;
 const project = {title:'电源设计',paper:{materials:{},factSheet:{controller:'STM32F103C8T6',devices:[{model:'STM32F103C8T6',role:'主控'},devices[0]],functions:[{name:'输出稳定电压'}],analyzedAt:'yes',mappings:[{device:'AMS1117',signal:'CTRL',pin:'待确认'}]}}};
 assert.equal(paperMaterialPreflight(project).issues.length,0,'a power rail must not block generation on fake GPIO');
 project.paper.factSheet.devices.push({model:'DHT11'});
-assert.ok(paperMaterialPreflight(project).issues.some(i=>/未建立外设引脚/.test(i.message)),'power mappings cannot stand in for missing real sensor connections');
+assert.ok(paperMaterialPreflight(project).warnings.some(i=>/未建立外设引脚/.test(i.message)),'power mappings cannot stand in for missing real sensor connections');
 checks++;
 assert.equal(isSignalPeripheral({model:'电容式土壤湿度传感器'}),true);
 assert.equal(isSignalPeripheral({model:'Arduino UNO',role:'从控单片机'}),false);

@@ -1,3 +1,4 @@
+import { validateMappings } from './pin-data.js?v=20260830-1';
 import { filterSignalMappings, isSignalPeripheral } from './hardware-signals.js?v=20261118-2';
 
 // Share identities between planning and validation. Parentheses can contain a
@@ -85,6 +86,23 @@ export function functionPlanRecords(functions = []) {
   return records;
 }
 
+const unresolvedPin = mapping => !String(mapping.pin || '').trim() || /待确认|待分配|未知|TBD|^[-?]+$/i.test(mapping.pin);
+
+export function pinIssues(facts) {
+  const mappings = filterSignalMappings(facts.mappings || [], facts.devices || []);
+  if (!facts.boards?.length) return validateMappings(facts.controller, mappings);
+  return facts.boards.flatMap(board => validateMappings(board.controller || facts.controller, mappings.filter(m => m.boardId === board.id)));
+}
+
+// Keep every user-editable row. Only pass usable connections to the writer and table planner.
+export function factsForWriting(facts = {}) {
+  const excluded = new Set(pinIssues(facts).map(issue => issue.id));
+  const boards = facts.boards || [];
+  const mappings = filterSignalMappings(facts.mappings || [], facts.devices || []).filter(m =>
+    !excluded.has(m.id) && !unresolvedPin(m) && (boards.length < 2 || boards.some(b => b.id === m.boardId)));
+  return { ...facts, mappings };
+}
+
 export function paperMaterialPreflight(project) {
   const facts = project?.paper?.factSheet || {};
   const materials = project?.paper?.materials || {};
@@ -95,37 +113,40 @@ export function paperMaterialPreflight(project) {
   if (!devicePlanGroups(facts.devices || [], facts.controller).length) issues.push({ step: 'pins', message: '尚未整理器件，请先分析器件' });
   if (!functionPlanRecords(facts.functions || []).length) issues.push({ step: 'pins', message: '尚未整理项目功能，请先分析并确认功能建议' });
   if (!facts.analyzedAt) issues.push({ step: 'materials', message: '请先分析器件和功能；只提供题目时也可由系统整理建议' });
+  const warnings = [];
   const boards = Array.isArray(facts.boards) ? facts.boards : [];
   // Several PDFs or Core/Drivers folders can belong to one board. Only explicit
-  // topology or clear board/firmware labels justify blocking a single-board result.
+  // topology or clear board/firmware labels justify warning about a single-board result.
   const programRoots = new Set((materials.codeFiles || []).map(file => String(file?.group || String(file?.path || '').replace(/\\/g, '/').split('/').slice(0, -1)[0] || '').trim().toLowerCase()).filter(root => /^(?:主板|从板|主控板|从控板|采集板|控制板|节点\d+|main|master|slave|gateway|node\d+)$/.test(root)));
   const requestedMultiBoard = materials.projectTopology === 'multi' || (materials.projectTopology !== 'single' && programRoots.size > 1);
-  if (requestedMultiBoard && boards.length < 2) issues.push({ step: 'pins', message: '已选择多板项目，但尚未识别出至少两块板，请重新分析原理图和程序资料' });
+  if (requestedMultiBoard && boards.length < 2) warnings.push({ step: 'pins', message: '已选择多板项目，但尚未识别出至少两块板，仅按已识别的板卡写作' });
   if (boards.length > 1) {
     boards.forEach(board => {
-      if (!String(board.controller || '').trim()) issues.push({ step: 'pins', message: `${board.name || '板卡'}尚未确定主控` });
+      if (!String(board.controller || '').trim()) warnings.push({ step: 'pins', message: `${board.name || '板卡'}尚未确定主控` });
     });
     const knownBoardIds = new Set(boards.map(board => board.id));
     const unassignedMappings = signalMappings.filter(mapping => !mapping.boardId || !knownBoardIds.has(mapping.boardId));
-    if (unassignedMappings.length) issues.push({ step: 'pins', message: `${unassignedMappings.length}项引脚连接尚未归属到具体板卡` });
+    if (unassignedMappings.length) warnings.push({ step: 'pins', message: `${unassignedMappings.length}项引脚连接尚未归属到具体板卡` });
   }
-  if (facts.conflicts?.length && !facts.conflictsAcknowledged) issues.push({ step: 'pins', message: '存在未确认的资料冲突，请先核对实际情况' });
+  for (const message of facts.conflicts || []) warnings.push({ step: 'pins', message });
   const seenFunctionIds = new Set();
   (facts.functions || []).forEach((func, index) => {
     const id = func?.id || `function-${index + 1}`;
     if (seenFunctionIds.has(id)) issues.push({ step: 'pins', message: '项目功能标识重复，请重新分析器件以整理功能对应关系' });
     seenFunctionIds.add(id);
   });
-  const missingPins = signalMappings.filter(mapping => !mapping.pin || /待确认|待分配|未知|TBD|^[-?]+$/i.test(mapping.pin));
-  if (missingPins.length) issues.push({ step: 'pins', message: `${missingPins.length}项硬件连接尚未确定引脚，请先确认` });
+  const missingPins = signalMappings.filter(unresolvedPin);
+  if (missingPins.length) warnings.push({ step: 'pins', message: `${missingPins.length}项硬件连接尚未确定引脚，写作时略过这些脚号` });
   if (!signalMappings.length && devicePlanGroups(facts.devices || [], facts.controller).some(isSignalPeripheral)) {
-    issues.push({ step: 'pins', message: '尚未建立外设引脚连接，请先分析并确认器件与引脚' });
+    warnings.push({ step: 'pins', message: '尚未建立外设引脚连接，仅说明接口功能' });
   }
   const invalidFiles = (materials.codeFiles || []).filter(file => !String(file.content || '').trim());
-  if (invalidFiles.length) issues.push({ step: 'materials', message: `已选择的程序文件未读取到内容：${invalidFiles.slice(0, 3).map(file => file.name || file.path).join('、')}，请重新选择或移除空文件` });
+  if (invalidFiles.length) warnings.push({ step: 'materials', message: `已选择的程序文件未读取到内容：${invalidFiles.slice(0, 3).map(file => file.name || file.path).join('、')}，写作时略过空文件` });
   const assumptions = [];
   if (!materials.codeFiles?.length && !String(materials.codeText || '').trim()) assumptions.push('未提供源程序，依据确认方案说明软件设计，不声称已核对源代码');
   if (!String(materials.testInfo || '').trim()) assumptions.push('未提供实测记录，不把缺失记录视为功能未完成，也不声称推测值已经实测');
   if (!String(materials.schematicText || '').trim()) assumptions.push('未提供原理图，硬件描述以用户确认的引脚和供电约定为准');
-  return { issues, assumptions };
+  warnings.push(...pinIssues(facts).filter(issue => issue.type !== 'missing').map(({ message }) => ({ step: 'pins', message })));
+  if (facts.powerInputDefaulted) assumptions.push('整机按外部 5V 输入设计，各模块供电分别说明');
+  return { issues, assumptions, warnings: warnings.filter((item,index) => warnings.findIndex(w => w.message === item.message) === index) };
 }

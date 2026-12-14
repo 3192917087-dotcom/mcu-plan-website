@@ -2,7 +2,7 @@ import {resolveModels} from './hardware-models.js?v=20261213-6';
 import {extractProgram, stripProgramComments, maskSecrets} from './program-reader.js?v=20261213-6';
 import { activeChapterRecords } from './outline-policy.js?v=20261213-2';
 import { applyExactPatches } from './ai-runtime.js?v=20261017-1';
-import { devicePlanGroups, paperMaterialPreflight } from './paper-preflight.js?v=20261214-1';
+import { devicePlanGroups, factsForWriting, paperMaterialPreflight } from './paper-preflight.js?v=20261215-1';
 
 export function inputStamp(value) {
   // A cache revision only; this is not a cryptographic or credential protection function.
@@ -17,7 +17,7 @@ export function briefInput(project) {
   const materials = paper.materials;
   return {
     title: project.title, inputRevision: project.factRevision,
-    confirmedFacts: { ...paper.factSheet, devices: devicePlanGroups(paper.factSheet.devices || [], paper.factSheet.controller), functions: (paper.factSheet.functions || []).map((item, index) => ({
+    confirmedFacts: { ...factsForWriting(paper.factSheet), devices: devicePlanGroups(paper.factSheet.devices || [], paper.factSheet.controller), functions: (paper.factSheet.functions || []).map((item, index) => ({
       ...(typeof item === 'object' ? item : { name: String(item) }), id: item?.id || `function-${index + 1}`,
     })) },
     programFiles: (materials.codeFiles || []).map(({name,path})=>({name,path})), programText: extractProgram(materials.codeFiles,materials.codeText,42000),
@@ -103,7 +103,7 @@ export function buildKimiAuditMessages(project) {
     { role: 'system', content: `你是单片机本科论文的技术核对员。根据确认事实和当前稿件，只核对：①器件、接口、引脚和控制对象是否矛盾；②确认功能是否遗漏或被不同章节说成不同逻辑；③跨章是否实质重复、测试章节数据是否自相矛盾；④摘要是否包含具体型号或数据。不要复述全文，不做无目标润色，最多返回8个有明确原文证据的重要问题。没有明确错误时issues返回空数组。
 图表编号、引用次数、目录完整性、Mermaid开始结束、字数与格式均由本地程序检查，你不要重复枚举这些机械项目。只检查图表表达的技术关系是否与事实冲突。不要将未提供源程序/照片/实测记录本身判作系统未完成，也不能把推测当成实测证明。若发现硬件事实间冲突，需要报告具体冲突依据，不能擅自猜测正确引脚。
 只返回schema约定的JSON。可安全替换时find必须是指定章节中唯一的逐字原文，replace是最小修改；不能安全定位则repairable=false、find和replace为空。不要重编文献或图表编号。` },
-    { role: 'user', content: JSON.stringify({ title: project.title, confirmedFacts: project.paper.factSheet,
+    { role: 'user', content: JSON.stringify({ title: project.title, confirmedFacts: factsForWriting(project.paper.factSheet),
       sharedUnderstanding: project.paper.writingBrief?.content || null,
       chapters: activeChapterRecords(project.paper).map(chapter => ({ id: chapter.id, kind: chapter.kind, content: chapter.content })),
       frontMatter: { abstractCn: project.paper.abstractCn || '', abstractEn: project.paper.abstractEn || '' },

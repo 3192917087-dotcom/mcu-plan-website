@@ -109,13 +109,13 @@ let passed = 0;
   assert.equal(paperMaterialPreflight(p).issues.length, 0);
   assert.ok(paperMaterialPreflight(p).assumptions.length >= 2);
   p.paper.materials.codeFiles = [{name:'empty.c',content:''}];
-  assert.match(paperMaterialPreflight(p).issues[0].message, /empty.c/);
+  assert.match(paperMaterialPreflight(p).warnings[0].message, /empty.c/);
   p.paper.materials.codeFiles = []; p.paper.factSheet.mappings[0].pin = '待确认';
-  assert.ok(paperMaterialPreflight(p).issues.some(i => /尚未确定引脚/.test(i.message)));
+  assert.ok(paperMaterialPreflight(p).warnings.some(i => /尚未确定引脚/.test(i.message)));
   p.paper.factSheet.functions = [];
   assert.ok(paperMaterialPreflight(p).issues.some(i => /功能/.test(i.message)));
   p.paper.factSheet.mappings = [];
-  assert.ok(paperMaterialPreflight(p).issues.some(i => /未建立外设引脚/.test(i.message))); passed++;
+  assert.ok(paperMaterialPreflight(p).warnings.some(i => /未建立外设引脚/.test(i.message))); passed++;
 }
 // No paid stages run if required information is missing. The current manuscript
 // and failed/resumable state remain untouched.

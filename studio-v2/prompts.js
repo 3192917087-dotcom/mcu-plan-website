@@ -1,6 +1,8 @@
+import { needsSupplyFigure } from './power-policy.js?v=20261215-1';
+export { factsForWriting };
 import {resolveModels} from './hardware-models.js?v=20261214-1';
 import {extractProgram} from './program-reader.js?v=20261214-1';
-import { devicePlanGroups, matchesDevice, functionPlanRecords } from './paper-preflight.js?v=20261214-1';
+import { devicePlanGroups, matchesDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261215-1';
 import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261213-2';
 import { planDeviceSelection } from './selection-policy.js?v=20261214-1';
 export { planDeviceSelection };
@@ -377,11 +379,9 @@ export function buildArtifactPlan({ outline = [], devices = [], functions = [], 
   const artifacts = [];
   const controllerDevice = devices.find(device => /主控|单片机/.test(`${device.role || ''} ${device.model || ''}`));
   const controllerName = modelName(controllerDevice) || modelName(devices.find(device => /STM32|STC|AT89|ESP32|Arduino/i.test(modelName(device))));
-  const is51Project = /(?:STC|AT89|AT90|89C5|51单片机|8051)/i.test(controllerName);
   const uniqueDevices = devicePlanGroups(devices, controllerName);
   const selectionPlan = selection || planDeviceSelection({devices,controller:controllerName,functions,targetBodyChars:targetBodyChars || outline.reduce((sum,c) => sum + Number(c.targetCharacters || 0),0),referenceText});
   const selectedChapter = selectionChapter(outline);
-  const contentDevices = uniqueDevices.filter(device => !/主控|单片机|电源|晶振|复位|下载|调试/.test(`${device.role || ''} ${device.model || ''}`));
   if (overall) {
     artifacts.push(makeArtifact('system-framework', overall, '系统总体功能框架图', '直接生成简洁Mermaid代码，使用flowchart LR，按环境或用户输入、检测器件、主控制器、显示/执行/通信对象和供电支撑组织5至9个短句节点；允许使用实际器件类别或型号，突出硬件组成、数据方向和控制方向，不写程序任务、函数、具体引脚或软件调用层级。主干清晰、连线不交叉，全文不再生成第二张硬件组成图。', '', { sectionId: findOutlineSection(overall, [/总体|框架|架构|系统.*结构|系统.*设计/]), reason: '说明系统硬件组成以及数据和控制信息的总体流向' }));
   }
@@ -402,15 +402,15 @@ export function buildArtifactPlan({ outline = [], devices = [], functions = [], 
       const sectionId = deviceOutlineSection(hardware, device);
       const title = /主控|单片机/.test(`${device.role || ''} ${name}`) ? `${name}最小系统电路图` : `${name}接口电路图`;
       artifacts.push(makeArtifact('circuit', hardware, title, `只保留“此处插入${title}”的简短独立提示，不写绘制步骤；正文负责说明已确认引脚、供电、共地和实际的上拉或驱动关系。`, '', { sectionId, sourceFactIds: device.sourceFactIds, reason: '对应说明该器件与主控的实际电气连接' }));
-      const deviceMappings = mappings.filter(mapping => matchesDevice(mapping.device, device));
-      if (deviceMappings.length && contentDevices.some(item => item.id === device.id)) {
+      const deviceMappings = mappings.filter(mapping => (!mapping.boardId || !device.boardId || mapping.boardId === device.boardId) && matchesDevice(mapping.device, device));
+      if (deviceMappings.length) {
         const confirmedPins = deviceMappings.map(mapping => `${mapping.signal || '信号'}=${mapping.pin || '待确认'}`).join('，');
         artifacts.push(makeArtifact('pin-table', hardware, `${name}引脚连接关系表`, `紧跟在${name}接口电路说明处，按“外设信号、主控引脚、连接说明”生成该器件专用三线表，不设置“信号方向”列，不与其他器件合并。只写已确认映射：${confirmedPins}；最多5列、8行数据。`, '', { sectionId, sourceFactIds: device.sourceFactIds, reason: `就近核对${name}的已确认引脚，避免硬件章节出现超长总表` }));
       }
     });
-    artifacts.push(is51Project
-      ? makeArtifact('circuit', hardware, '5V系统供电电路图', '只保留“此处插入5V系统供电电路图”的简短独立提示，不强行加入3.3V稳压关系，不写绘制步骤。', '', { sectionId: findOutlineSection(hardware, [/供电|电源|稳压/]), reason: '说明51单片机系统的5V供电与共地关系' })
-      : makeArtifact('circuit', hardware, '5V输入与3.3V稳压供电电路图', '只保留“此处插入5V输入与3.3V稳压供电电路图”的简短独立提示，不写绘制步骤。', '', { sectionId: findOutlineSection(hardware, [/供电|电源|稳压/]), reason: '说明开发板5V输入和板载3.3V稳压供电关系' }));
+    if (needsSupplyFigure(materials, uniqueDevices)) {
+      artifacts.push(makeArtifact('circuit', hardware, '系统供电电路图', '在供电说明处插入已有的电源原理图。只按图中实际标注说明输入与供电关系。', '', { sectionId: findOutlineSection(hardware, [/供电|电源|稳压/]), reason: '对应原理图中独立的供电部分' }));
+    }
   }
   if (software) {
     artifacts.push(makeArtifact('software-architecture', software, '系统软件功能模块图', '直接生成简洁Mermaid代码，使用flowchart TD，用5至9个节点表达主程序、初始化、任务调度、数据采集处理、状态判断、联动控制、显示更新、通信处理、模式管理和异常处理等程序模块的调用层级。不得照搬总体方案小节的系统总体功能框架图的节点和连接方式，不逐个罗列传感器、继电器等硬件器件，不出现实际器件型号、硬件接线或引脚。', '', { sectionId: findOutlineSection(software, [/架构|框架|软件.*结构|任务.*划分/]), reason: '说明程序内部的任务划分和软件模块调用层级，与总体方案中的硬件及信息流框架区分' }));
@@ -539,7 +539,7 @@ supplementalDocumentText是用户上传的任务书或开题报告。它只能�
 
 如果schematicText来自PDF原理图，先把其中明确出现的型号、网络名和引脚当作最高优先级事实；只对文本中确实出现的连接生成mapping。PDF文字可能把标签挤在一起，无法确定连接时使用“待确认”并在conflicts说明，不要猜测。STM32F103C8T6的I2C2默认脚为PB10=SCL、PB11=SDA，I2C1常用PB6/PB7或重映射PB8/PB9，不能因为PB10/PB11属于串口复用而漏掉它们。
 
-把实际的供电、接口电平、上拉与共地关系写入powerNotes。芯片、模块和整板需要区分，原理图无明确型号时保留原有型号。无资料时仅给出建议，不预设稳压方式、上拉阻值或显示屏尺寸。
+把实际的供电、接口电平、上拉与共地关系写入powerNotes。芯片、模块和整板需要区分，原理图无明确型号时保留原有型号。未说明整机输入时，由网站统一按外部 5V 直流输入设计，powerNotes只记录资料中明确的供电信息。不得把缺少电源图、未说明供电或资料不全列为冲突，不添加虚构的电源器件。模块的工作电压和逻辑电平单独保留。不得预设稳压方式、上拉阻值或显示屏尺寸。
 
 I2C设备列SCL、SDA；UART设备列TX、RX；SPI设备列SCK、MISO、MOSI及每个设备独立CS；模拟传感器直连带 ADC 的主控时列 AO/ADC，使用外接 ADC 则列出转换器与主控相连的数字信号；普通控制列CTRL；有实际需要时列INT、RST、EN。推荐引脚必须考虑主控的准确具体型号、芯片封装、开发板实际引出脚和常见复用关系，不能把STM32F103的端口套用到其他STM32系列，也不能把Arduino、ESP32或51单片机的命名混用。若具体型号不明确，宁可把pin设为“待确认”并在conflicts说明，也不能编造不存在的引脚。I2C等总线可合理共享，并用同一busGroup标识。只返回JSON：
 {"modelMatches":[{"from":"原型号","to":"图纸型号","kind":"相同功能"}],"controller":"准确主控型号","developmentTools":["与主控对应的软件"],"backgroundNotes":"仅从任务书或开题报告提取的背景方向，未上传则为空","boards":[{"id":"board-main","name":"主板","role":"主控板","controller":"准确主控型号","schematicFilenames":["主板.pdf"],"programPaths":["主板工程/main.c"],"deviceModels":["主控及本板器件"],"functionNames":["本板功能"],"communication":["与从板的UART或其他链路；无则为空"],"notes":"无法确认的归属写这里"}],"devices":[{"model":"型号","role":"作用","interfaceType":"GPIO/I2C/UART/SPI/ADC/1-Wire等","boardId":"board-main"}],"functions":[{"id":"function-1","name":"功能","deviceModels":["关联器件"],"boardIds":["board-main"]}],"mappings":[{"id":"mapping-1","boardId":"board-main","device":"器件型号","interfaceType":"接口","signal":"SCL等","pin":"PB6","alternatives":["PB8"],"busGroup":"I2C1或空","shareAllowed":true}],"powerNotes":["供电与共地说明"],"fixedFacts":["确定的通信常识"],"conflicts":["仅用户资料明确矛盾时填写"]}`,
@@ -678,7 +678,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
         fullPublication: reference.formatted || reference.raw || '',
       }))
     : '本章禁止新增引用';
-  const facts = project.paper.factSheet;
+  const facts = factsForWriting(project.paper.factSheet);
   const modelResolution=resolveModels(project.paper.materials,project.paper.modelChanges);
   const selection = planDeviceSelection({...facts,targetBodyChars:project.paper.materials.targetBodyChars || DEFAULT_BODY_CHARS,referenceText:effectiveReferenceText(project.paper.materials)});
   const systemPrompt = `你是单片机方向本科毕业论文写作者。写作水平符合普通本科生，内容具体、自然、严谨，背景只写与本课题直接相关的实际问题和约束。不要输出解释、写作计划或质量自评，直接输出本章正文。
@@ -698,7 +698,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
 9. 表格使用标准Markdown表格，表题“表x-x 表名”单独一行并放在表格之前。每张表最多5列、10行数据；内容较多时必须主动按功能、模块或测试项目拆成多张表，并为每张表补一段承接分析，绝不能输出超长表格后再依赖导出端截断。表格前后必须有实质分析，不能让两张表连续出现。导出端会统一转换为三线表，不要在表格中模拟竖线装饰或合并单元格。
 10. 不得虚构型号、引脚、出版信息、性能数据或测量结论。只根据testInfo报告实测结果，其余写功能验证方法与预期响应。摘要和总结也要遵守这一要求。
 11. 正文必须按论点自然分段，每段只承担一个主要观点，通常控制在120至300个中文字符，单段不得超过380个中文字符；内容转入新的器件、依据、步骤、条件、现象或结论时必须另起一段。段落之间使用一个空行分隔，不得把整节内容写成一块，也不得把每句话机械拆成一段。避免连续重复总结；“本文”“本系统”“该系统”等开头不得机械重复。禁止同义改写前文、重复介绍器件作用、重复解释同一连接或在测试章重述程序流程。
-12. 元件参数以方案与原理图为准，不虚构供电方式、上拉电阻值和屏幕尺寸。按pcbPolicy说明实际设计，不能编造层数、尺寸或生产测试结果。
+12. 依据powerNotes说明整机输入。默认的外部 5V 是设计约定，不能据此认定每个芯片都接5V，也不能推断USB接口、稳压电路或实测结果。图表计划没有独立电源图时用文字说明供电，不追加插图提示。inputWarnings是复核提醒，不能作为已确认依据。缺少或有冲突的引脚仅说明接口作用和信号方向，不补写具体脚号，未识别出的板卡不作推断。元件参数以方案与原理图为准，不虚构供电方式、上拉电阻值和屏幕尺寸。按pcbPolicy说明实际设计，不能编造层数、尺寸或生产测试结果。
 13. 目标有效正文约${target}个中文字符，标题、表格、图位、Mermaid代码和非正文说明不计入有效正文。各章应控制在目标值上下约5%内，信息已经完整时不要继续堆叠背景套话、重复总结或图表来超量扩写。`;
   const userPayload = {
     title: project.title,
@@ -722,6 +722,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
       backgroundDirection: project.paper.materials.sourceBackgroundText || '未提供',
       additionalNotes: modelResolution.replace(project.paper.materials.sourceNotes) || '未提供',
     },
+    inputWarnings: project.paper.preflight?.warnings?.map(item => item.message) || [],
     chapterArtifacts,
     deviceSelectionPolicy: selectionChapter(outline)?.id === chapter.id ? {mode:selection.mode,description:selection.description,selectedDevices:selection.devices.map(item=>({model:item.model,role:item.role})),instruction:'仅为清单中的关键器件做选型、器件图和简短对比表；不扩展到全部器件，候选型号不得写进实际器件与后续电路。'} : '本章不重复其他位置的选型论证。',
     references,
@@ -762,7 +763,7 @@ export function buildExtrasMessages(project) {
 export function buildAuditMessages(project) {
   const payload = {
     title: project.title,
-    facts: project.paper.factSheet,
+    facts: factsForWriting(project.paper.factSheet),
     frontMatter: { titleEn: project.paper.titleEn || '', abstractCn: project.paper.abstractCn || '', abstractEn: project.paper.abstractEn || '', keywords: project.paper.keywords || '', keywordsEn: project.paper.keywordsEn || '', acknowledgment: project.paper.acknowledgment || '' },
     referenceRecords: project.paper.referenceRecords || [],
     artifactLedger: project.paper.artifacts || [],
@@ -802,7 +803,7 @@ export function buildAuditMessages(project) {
       role: 'system',
       content: `你是单片机本科论文技术一致性审稿人。只检查当前终稿中真实存在且仍未解决的明确问题，不做无目标润色。重点查找跨章重复或同义复述、同章重复段落、器件型号/引脚/接口矛盾、目录漏写、图表公式遗漏、测试数据矛盾和摘要违规。编号、引用次数、题注和表题由本地程序作最终确定性校验，你只判断图表公式是否与本节内容和确认事实相符，不自行重编号。最多返回16个最重要问题。
 
-issues数组只能放入需要修改的缺陷。确认正确、与事实一致、无矛盾、无需修复、已经修复的问题不得写入issues，也不得用blocking或warning表达正向结论；如果没有遗留问题，必须返回空数组。跨章重复、硬件矛盾、连续图表、正文单段超过380字、流程图缺少开始/结束、摘要超出300至500字以及关键图表遗漏必须标为blocking。正文长段修复时只按观点转换处加入空行，不删减技术内容，也不能把每句话机械拆段。能够安全修复时，find必须是待修改章节中唯一出现的完整原文片段，replace应按确认事实修正，不能仅做同义改写。硬件矛盾只能以用户确认事实为准修复；不得自行统一器件参数、屏幕尺寸或供电方案。禁止修改确认的型号、引脚和功能。无法用唯一片段安全修复时repairable为false，交由后续章节级自动修复。只返回JSON：{"summary":"","issues":[{"chapterId":"3","severity":"blocking|warning","type":"hardware|duplicate|diagram|test|abstract|wording","message":"","repairable":true,"find":"原文唯一片段","replace":"替换文本"}]}`,
+未安排独立电源图时，文字说明供电即可。缺少该图和按设计约定采用外部5V输入本身不属于缺陷。issues数组只能放入需要修改的缺陷。确认正确、与事实一致、无矛盾、无需修复、已经修复的问题不得写入issues，也不得用blocking或warning表达正向结论；如果没有遗留问题，必须返回空数组。跨章重复、硬件矛盾、连续图表、正文单段超过380字、流程图缺少开始/结束、摘要超出300至500字以及关键图表遗漏必须标为blocking。正文长段修复时只按观点转换处加入空行，不删减技术内容，也不能把每句话机械拆段。能够安全修复时，find必须是待修改章节中唯一出现的完整原文片段，replace应按确认事实修正，不能仅做同义改写。硬件矛盾只能以用户确认事实为准修复；不得自行统一器件参数、屏幕尺寸或供电方案。禁止修改确认的型号、引脚和功能。无法用唯一片段安全修复时repairable为false，交由后续章节级自动修复。只返回JSON：{"summary":"","issues":[{"chapterId":"3","severity":"blocking|warning","type":"hardware|duplicate|diagram|test|abstract|wording","message":"","repairable":true,"find":"原文唯一片段","replace":"替换文本"}]}`,
     },
     { role: 'user', content: JSON.stringify(payload, null, 2) },
   ];

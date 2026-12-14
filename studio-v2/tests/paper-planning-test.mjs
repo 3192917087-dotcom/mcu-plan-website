@@ -83,7 +83,7 @@ assert.ok(buildProjectOutline().every(chapter=>chapter.sections.at(-1).endsWith(
 const stcDevices = [{ id: 'mcu-51', model: 'STC89C52RC', role: '主控单片机' }, { id: 'sensor-1', model: 'DS18B20', role: '温度传感器' }];
 const stcOutline = buildProjectOutline({ title: '基于51单片机的温度监测系统', devices: stcDevices, functions: cases[0].functions, targetBodyChars: 15000 });
 const stcArtifacts = buildArtifactPlan({ outline: stcOutline, devices: stcDevices, functions: cases[0].functions, mappings: [] });
-assert.ok(stcArtifacts.some(item => item.title === '5V系统供电电路图'));
+assert.ok(!stcArtifacts.some(item => /供电电路图/.test(item.title)), 'no dedicated power drawing when absent');
 assert.ok(!stcArtifacts.some(item => item.title === '5V输入与3.3V稳压供电电路图'));
 
 console.log(JSON.stringify({ summaries, outlineVariants: new Set(structures).size, status: 'ok' }));

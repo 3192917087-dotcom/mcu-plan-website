@@ -84,13 +84,13 @@ const programOnlyMulti = {
     factSheet: { controller: 'STM32F103C8T6', boards: [{ id: 'board-main', name: '主板', role: '主控板', controller: 'STM32F103C8T6' }], devices, functions, mappings: [], analyzedAt: 'yes', conflicts: [], conflictsAcknowledged: true },
   },
 };
-assert.ok(paperMaterialPreflight(programOnlyMulti).issues.some(issue => /至少两块板/.test(issue.message)), '两个工程目录也必须触发多板预检');
+assert.ok(paperMaterialPreflight(programOnlyMulti).warnings.some(issue => /至少两块板/.test(issue.message)), '两个工程目录也必须触发多板预检');
 const ordinaryProject = structuredClone(programOnlyMulti);
 ordinaryProject.paper.materials.schematicFiles = [{name:'电源.pdf'}, {name:'外设.pdf'}];
 ordinaryProject.paper.materials.codeFiles = [{path:'Core/Src/main.c',content:'MAIN'}, {path:'Drivers/dht11.c',content:'SENSOR'}];
-assert.ok(!paperMaterialPreflight(ordinaryProject).issues.some(issue => /至少两块板/.test(issue.message)), 'multiple pages and normal firmware folders do not imply multiple boards');
+assert.ok(!paperMaterialPreflight(ordinaryProject).warnings.some(issue => /至少两块板/.test(issue.message)), 'multiple pages and normal firmware folders do not imply multiple boards');
 programOnlyMulti.paper.materials.projectTopology = 'single';
-assert.ok(!paperMaterialPreflight(programOnlyMulti).issues.some(issue => /至少两块板/.test(issue.message)), 'explicit single-board selection takes priority over folder labels');
+assert.ok(!paperMaterialPreflight(programOnlyMulti).warnings.some(issue => /至少两块板/.test(issue.message)), 'explicit single-board selection takes priority over folder labels');
 
 const hardwarePrompt = buildHardwareMessages({ projectTopology: 'multi', schematicFiles: materials.schematicFiles, selectedProgramFiles: materials.codeFiles });
 assert.match(hardwarePrompt[0].content, /必须拆分boards/);

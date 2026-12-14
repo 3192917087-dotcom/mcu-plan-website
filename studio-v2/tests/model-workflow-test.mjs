@@ -1,3 +1,4 @@
+import { factsForWriting } from '../paper-preflight.js';
 import {resolveAiProfile} from '../ai-runtime.js';
 import { hasChapterRole, chapterProgressLabel, activeChapterRecords, synchronizePaperOrganization } from '../outline-policy.js';
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ function extract(name, next) {
 }
 function context(additions) {
   return vm.createContext({resolveAiProfile,paperApiConfig:()=>({chatModel:"test-model"}),hasChapterRole,chapterProgressLabel,activeChapterRecords,synchronizePaperOrganization, structuredClone, clone: structuredClone, nowIso: () => 'test-time', unique: values => [...new Set(values)],
-    Prompts: { chapterResponsibilities: () => '', buildChapterMessages: () => [], buildAuditMessages: p => [{ content: JSON.stringify(p.paper.chapters) }] },
+    Prompts: { factsForWriting, chapterResponsibilities: () => '', buildChapterMessages: () => [], buildAuditMessages: p => [{ content: JSON.stringify(p.paper.chapters) }] },
     normalizeChapterText: text => text, countBodyChars: text => text.length, completedDigest: () => '',
     synchronizeArtifactPresentation: text => text, saveGenerationCheckpoint: async () => {},
     paperWritingMessages: messages => messages, isKimiWorkflow: () => false,
