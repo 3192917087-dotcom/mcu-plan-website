@@ -23,11 +23,14 @@ export function devicePlanGroups(devices = [], controller = '') {
       aliases: unique([model, ...(record.aliases || [])]),
       sourceFactIds: unique([record.id || `device-${index + 1}`, ...(record.sourceFactIds || [])]) };
   }).filter(record => record.model);
-  if (controller && !records.some(record => record.aliases.some(alias => deviceIdentityKey(alias) === deviceIdentityKey(controller)))) {
+  const controllerKey = value => deviceIdentityKey(value).replace(/主控|最小系统|核心板|开发板|单片机|控制器|模块/g,'');
+  const isController = record => record.aliases.some(alias=>controllerKey(alias) && controllerKey(alias)===controllerKey(controller));
+  if (controller && !records.some(isController)) {
     const id = `device-controller-${controller}`;
     records.unshift({ id, model: controller, role: '主控', aliases: [controller], sourceFactIds: [id] });
   }
   const groups = [];
+  const sameScope = (a,b) => (a.boardId||'')===(b.boardId||'') && (a.channel||'')===(b.channel||'');
   const merge = (group, record) => {
     group.aliases = unique([...group.aliases, ...record.aliases]);
     group.sourceFactIds = unique([...group.sourceFactIds, ...record.sourceFactIds]);
@@ -38,12 +41,12 @@ export function devicePlanGroups(devices = [], controller = '') {
   // Exact names first. Resolve generic-to-specific aliases only when unambiguous;
   // two different real part numbers sharing a generic label must stay separate.
   records.forEach(record => {
-    const existing = groups.find(group => deviceIdentityKey(group.model) === deviceIdentityKey(record.model));
+    const existing = groups.find(group => sameScope(group,record) && (deviceIdentityKey(group.model) === deviceIdentityKey(record.model) || (isController(group) && isController(record))));
     if (existing) merge(existing, record); else groups.push(record);
   });
   for (const generic of [...groups]) {
     if (detail(generic.model)) continue;
-    const matches = groups.filter(group => detail(group.model)?.base === deviceIdentityKey(generic.model));
+    const matches = groups.filter(group => sameScope(group,generic) && detail(group.model)?.base === deviceIdentityKey(generic.model));
     if (matches.length === 1 && groups.includes(generic)) {
       merge(generic, matches[0]);
       groups.splice(groups.indexOf(matches[0]), 1);

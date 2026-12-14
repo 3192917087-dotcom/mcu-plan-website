@@ -451,6 +451,7 @@ function drawingBrief(title,lines) {
 function contentBlocks(content,options={}) {
   const lines = cleanText(content, 300000).split('\n');
   const blocks = [];
+  const placedImages = new Set(), placedCaptions = new Set();
   let paragraphLines = [];
   let graphName = "";
   const flushParagraph = () => {
@@ -507,6 +508,11 @@ function contentBlocks(content,options={}) {
     if (/^【非正文/.test(line)) {
       flushParagraph();
       const number=line.match(/图\s*(\d+)\s*[-－—.]\s*(\d+)/);
+      if(number && /插图位置/.test(line)){
+        const key=number[1]+'-'+number[2];
+        if(placedImages.has(key))continue;
+        placedImages.add(key);
+      }
       const image=number&&options.images?.[number[1]+'-'+number[2]];
       if (image&&/插图位置/.test(line)&&ImageRun) {
         const width=Number(image.width),height=Number(image.height);
@@ -526,6 +532,12 @@ function contentBlocks(content,options={}) {
     }
     if (/^(?:图|表)\s*\d+(?:[-.]\d+)?\s|^【(?:图|表)/.test(line)) {
       flushParagraph();
+      const figure=line.match(/^图\s*(\d+)\s*[-－—.]\s*(\d+)\s+/);
+      if(figure){
+        const key=figure[1]+'-'+figure[2];
+        if(placedCaptions.has(key))continue;
+        placedCaptions.add(key);
+      }
       blocks.push(captionParagraph(line));
       continue;
     }
@@ -942,7 +954,7 @@ async function buildPaperDocx(input) {
 
 async function buildSchemeDocx(input = {}) {
   const title = cleanText(input.title || '单片机项目设计方案', 300);
-  const devices = (Array.isArray(input.devices) ? input.devices : []).map(item => ({ model: cleanText(item?.model, 200), role: cleanText(item?.role, 200) })).filter(item => item.model);
+  const devices = (Array.isArray(input.devices) ? input.devices : []).map(item => ({ model: cleanText(item?.model, 200), role: cleanText(item?.role, 200).replace(/^(?:外设|外围设备|外围器件)$/,'') })).filter(item => item.model);
   const functions = (Array.isArray(input.functions) ? input.functions : []).map(item => cleanText(typeof item === 'string' ? item : item?.name || item?.description, 1000)).filter(Boolean);
   const children = [
     new Paragraph({ style: 'ThesisSchemeTitle', children: [bodyRun(title)] }),

@@ -1,8 +1,8 @@
-import {resolveModels} from './hardware-models.js?v=20261213-6';
-import {extractProgram} from './program-reader.js?v=20261213-6';
-import { devicePlanGroups, matchesDevice, functionPlanRecords } from './paper-preflight.js?v=20261017-2';
+import {resolveModels} from './hardware-models.js?v=20261214-1';
+import {extractProgram} from './program-reader.js?v=20261214-1';
+import { devicePlanGroups, matchesDevice, functionPlanRecords } from './paper-preflight.js?v=20261214-1';
 import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261213-2';
-import { planDeviceSelection } from './selection-policy.js?v=20261018-3';
+import { planDeviceSelection } from './selection-policy.js?v=20261214-1';
 export { planDeviceSelection };
 
 export const CHAPTER_TARGETS = Object.freeze({
@@ -470,7 +470,11 @@ export function buildSchemeMessages({ title, requirements, functionCount, prefer
 
 通信方式与APP开发工具是两个不同约束：App Inventor或Android Studio既不代表WiFi，也不代表蓝牙。通信方式下拉选择独立生效，优先级为附加要求 > 通信方式选择 > 题目中的通信描述 > 按场景自动判断，以resolvedConstraints.communication为最终解析结果。选择蓝牙时使用蓝牙链路，需要独立模块则用HC-05，不得改成ESP-01S或WiFi；选择WiFi时使用WiFi链路，需要独立模块则用ESP-01S，不得改成蓝牙。指定通信方式并不等于选择了APP或云平台，二者未选且未明确要求时不追加APP或云服务，可描述对应的本地终端通信用途。选择不使用通信且communication.disabled为true时，不添加任何外部通信模块或联网功能，主控与外设之间的I2C、SPI、UART不受影响。两种通信均明确需要时分清各自用途；蓝牙与云平台同时需要时，可由独立联网链路完成云端上传，但APP本地蓝牙控制仍保持蓝牙。自动选择且项目确需外部通信时根据实际场景选用一种合理链路，全文一致，不要一会蓝牙一会WiFi，不凭空增加双通信。
 
-新增方案中的模块固定默认型号：蓝牙模块用“HC-05”；独立语音控制模块用“Asrpro语音模块”；电机驱动用“TB6612驱动模块”。不得自行改为HC-06、LD3320、SU-03、L298N等其他型号。用户题目或附加要求明确指定其他具体型号时，以resolvedConstraints.modules中的明确型号为准；对比、候选或否定提及不算指定。器件清单与每条功能的型号及通信方式必须一致；只有实际需要相应功能时才添加这些模块，不为了默认型号额外添加功能。按实际驱动能力设计，不能让TB6612直接驱动不匹配的负载；用户指定其他电机驱动时保留其实际驱动方式。
+新增方案中的模块固定默认型号：蓝牙模块用“HC-05”；独立语音控制模块用“Asrpro语音模块”；小型直流电机调速与正反转默认用“TB6612驱动模块”。不得自行改为HC-06、LD3320、SU-03、L298N等其他型号。用户题目或附加要求明确指定其他具体型号时，以resolvedConstraints.modules中的明确型号为准；对比、候选或否定提及不算指定。器件清单与每条功能的型号及通信方式必须一致；只有实际需要相应功能时才添加这些模块，不为了默认型号额外添加功能。按实际驱动能力设计，不能让TB6612直接驱动不匹配的负载；用户指定其他电机驱动时保留其实际驱动方式。
+
+输出 JSON 时 devices 的 model 只放器件名称和型号，role 单独填写具体用途，例如 {"model":"DHT11","role":"温湿度采集"}。不重复写括号，不用“外设”作占位。
+
+先按演示动作确定输入、负载、驱动与反馈，再确定模块。以下只按题目需要选用，明确指定的器件和模块约束优先。28BYJ-48 配 ULN2003 驱动板，按步数开合时说明如何回零，勿把步数当作实测位置。SG90 控制摇头或开合，无需另配直流电机驱动。风扇调速可显示档位或占空比，显示实测转速须有测速反馈。称重定量出料用称重梁与 HX711 读取前后重量差，明确关口条件和卡料处理。语音播报可用 JQ8900 配扬声器，识别指令才考虑 ASRPRO。TDS、电导率和溶解氧分开选型。加热与加湿通常低于下限启动，恢复后停止。独立通道分别写明作用对象。同一题目的不同演示路线只选与要求一致的一套。
 
 功能边界是硬性规则：functions只能写系统最终提供给用户或外部对象的可观察功能，例如采集、检测、监测、显示、远程查看、数据上传、阈值控制、报警、记录、查询、设置、调节、识别、手动切换和联动控制。不得把工程配套、连接条件或元件作用当成功能，包括10 kΩ上拉/下拉电阻、电阻、电容、晶振、稳压、电源供电、共地、复位按键、下载/烧录/调试接口、排针、杜邦线、焊接、PCB和“保证通信稳定”等表述。它们只能在器件作用或附加要求中出现；如果某项只有这些内容，直接省略，不要为了凑够数量把它列入functions。不要输出重复或仅换词的功能。
 

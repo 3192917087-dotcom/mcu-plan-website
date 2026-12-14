@@ -17,7 +17,7 @@ const functions = [
   ['烟雾',/烟雾|MQ2(?!\d)/], ['火焰',/火焰|FLAME/], ['水位',/水位|液位/],
   ['土壤',/土壤|湿土/], ['姿态',/MPU6050|姿态|陀螺仪/], ['语音',/语音|ASRPRO/],
   ['主控',/主控|最小系统|核心板|单片机|STM32|STC\d+|AT89|ARDUINO|ESP32/],
-  ['电源',/电源|供电|稳压|AMS1117/], ['指示灯',/指示灯|发光二极管/],
+  ['电源',/电源|供电|稳压|AMS1117/], ['粉尘',/PM25|粉尘|颗粒物|GP2Y1010/], ['指示灯',/指示灯|发光二极管|^LED(?:电路|接口|原理图|$)/],
 ];
 function family(text) {
   return functions.find(([,pattern])=>pattern.test(compact(text)))?.[0] || '';
@@ -65,6 +65,14 @@ export function availableCrops(files=[]) {
 // Assign only mutual, unique best matches. Leave equal candidates for manual review.
 export function pairCircuits(names, crops, allowed = () => true) {
   const scores=names.map((name,i)=>crops.map(pic=>allowed(i,pic)?circuitScore(name,pic):0));
+  // A repeated request in the same scope has one owner. Different board
+  // filters and different channels still compete independently.
+  const owners=new Set();
+  scores.forEach((row,i)=>{
+    const key=compact(names[i])+'|'+row.join(',');
+    if(owners.has(key))row.fill(0);
+    owners.add(key);
+  });
   const chosen=new Map(), used=new Set();
   for(let i=0;i<names.length;i++){
     const row=scores[i], best=Math.max(0,...row), j=row.indexOf(best);

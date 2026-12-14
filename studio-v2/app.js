@@ -1,21 +1,22 @@
-import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261213-6';
-import { guideWriting, styleWarnings } from './writing-policy.js?v=20261213-6';
-import { mountIntake, showCircuitPreviews } from './intake.js?v=20261213-6';
-import {shouldReadProgram, templateMode} from './program-reader.js?v=20261213-6';
-import {paperImages,readCircuitPage} from './paper-media.js?v=20261213-6';
+import {mountPhotoPack} from './photo-pack.js?v=20261214-1';
+import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261214-1';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261214-1';
+import { mountIntake, showCircuitPreviews } from './intake.js?v=20261214-1';
+import {shouldReadProgram, templateMode} from './program-reader.js?v=20261214-1';
+import {paperImages,readCircuitPage} from './paper-media.js?v=20261214-1';
 import {citationKey,readCnkiPaste,citationOutsideReview} from './reference-reader.js?v=20261213-2';
 import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261213-6';
+import * as Prompts from './prompts.js?v=20261214-1';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261213-2';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
-import { devicePlanGroups, matchesDevice, paperMaterialPreflight } from './paper-preflight.js?v=20261118-2';
-import { buildSchemePolicy, schemeResultIssues } from './scheme-policy.js?v=20261118-4';
+import { devicePlanGroups, matchesDevice, paperMaterialPreflight } from './paper-preflight.js?v=20261214-1';
+import { buildSchemePolicy, schemeResultIssues } from './scheme-policy.js?v=20261214-1';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261118-1';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261213-6';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261214-1';
 import { allPins, compatiblePins, validateMappings } from './pin-data.js?v=20260830-1';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261213-2';
 import * as Rules from './rules.js?v=20261213-2';
@@ -25,11 +26,11 @@ import {
   mergeFinalQualityIssues,
   synchronizeArtifactPresentation,
   validateArtifactLedger,
-} from './paper-quality.js?v=20261018-3';
+} from './paper-quality.js?v=20261214-1';
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261213-6';
+const APP_VERSION = '20261214-1';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -133,6 +134,20 @@ function normalizeSchemeFunctionText(value) {
 
 function normalizeSchemeModelText(value) {
   return sanitizeTechnicalText(value).trim();
+}
+
+function normalizeSchemeDevice(item) {
+  const source = typeof item === 'string' ? {model:item} : item || {};
+  let model = normalizeSchemeModelText(source.model || source.name || '');
+  let role = sanitizeTechnicalText(source.role || source.purpose || '').trim().replace(/^[（(](.*)[）)]$/, '$1');
+  if (/^(外设|外围设备|外围器件)$/.test(role)) role = '';
+  model = model.replace(/\s*[（(](?:外设|外围设备|外围器件)[）)]\s*$/, '').trim();
+  const note = model.match(/^(.+?)\s*[（(]([^（）()]+)[）)]$/);
+  if (note && (!role || role === note[2].trim())) {
+    model = note[1].trim();
+    role = note[2].trim();
+  }
+  return {...source,model,role};
 }
 
 function isValidSchemeFunction(value) {
@@ -538,7 +553,7 @@ function normalizeProject(source, options = {}) {
     normalized.paper.factSheet.mappings = filterSignalMappings(normalized.paper.factSheet.mappings, normalized.paper.factSheet.devices);
     if (normalized.scheme.structured) {
       normalized.scheme.structured.title = sanitizeTechnicalText(normalized.scheme.structured.title);
-      normalized.scheme.structured.devices = (normalized.scheme.structured.devices || []).map(item => ({ ...item, model: normalizeSchemeModelText(item.model), role: sanitizeTechnicalText(item.role) }));
+      normalized.scheme.structured.devices = (normalized.scheme.structured.devices || []).map(normalizeSchemeDevice);
       normalized.scheme.structured.functions = normalizeSchemeFunctions(normalized.scheme.structured.functions);
       normalized.scheme.text = schemeText(normalized.scheme.structured);
     }
@@ -1261,7 +1276,7 @@ function setSchemeStep(step) {
 
 function schemeText(structured) {
   if (!structured) return '';
-  const devices = (structured.devices || []).map(item => `${item.model}  （${item.role}）`).join('，');
+  const devices = (structured.devices || []).map(item => item.role ? `${item.model}  （${item.role}）` : item.model).join('，');
   const functions = (structured.functions || []).map((item, index) => `${index + 1}. ${typeof item === 'string' ? item : item.name || ''}`).join('\n');
   return `${structured.title}\n\n器件：\n${devices}\n\n功能：\n${functions}`;
 }
@@ -1280,7 +1295,7 @@ function renderSchemePreview() {
   }
   status.textContent = project.scheme.status === 'stale' ? '条件已修改' : '方案已生成';
   status.className = `status-badge ${project.scheme.status === 'stale' ? 'is-warning' : 'is-success'}`;
-  preview.innerHTML = `<h1>${escapeHtml(structured.title)}</h1><h2>器件</h2><p>${(structured.devices || []).map(item => `${escapeHtml(item.model)}&nbsp;&nbsp;（${escapeHtml(item.role)}）`).join('，')}</p><h2>功能</h2><ol>${(structured.functions || []).map(item => `<li>${escapeHtml(typeof item === 'string' ? item : item.name || '')}</li>`).join('')}</ol>`;
+  preview.innerHTML = `<h1>${escapeHtml(structured.title)}</h1><h2>器件</h2><p>${(structured.devices || []).map(item => item.role ? `${escapeHtml(item.model)}&nbsp;&nbsp;（${escapeHtml(item.role)}）` : escapeHtml(item.model)).join('，')}</p><h2>功能</h2><ol>${(structured.functions || []).map(item => `<li>${escapeHtml(typeof item === 'string' ? item : item.name || '')}</li>`).join('')}</ol>`;
   $('btn-copy-scheme').disabled = false;
   $('btn-download-scheme').disabled = false;
 }
@@ -1343,9 +1358,7 @@ async function generateScheme(event) {
         qualityGuard: validationIssues.join('；'),
       }), { reasoning: false, maxTokens, jsonMode: true, signal: requestController.signal, requestLabel });
       const result = await parseAiJson(raw, { signal: requestController.signal, requestLabel, maxTokens });
-      const devices = (Array.isArray(result.devices) ? result.devices : []).map(item => typeof item === 'string'
-        ? { model: normalizeSchemeModelText(item.replace(/[（(].*$/, '').trim()), role: item.match(/[（(]([^）)]+)[）)]/)?.[1] || '外设' }
-        : { model: normalizeSchemeModelText(String(item?.model || item?.name || '').trim()), role: sanitizeTechnicalText(String(item?.role || item?.purpose || '外设').trim()) }).filter(item => item.model);
+      const devices = (Array.isArray(result.devices) ? result.devices : []).map(normalizeSchemeDevice).filter(item => item.model);
       const functionCheck = schemeFunctionDiagnostics(result.functions);
       const candidate = { title: sanitizeTechnicalText(result.title || project.scheme.title), devices, functions: functionCheck.valid };
       validationIssues = schemeResultIssues(candidate, policy);
@@ -1532,7 +1545,7 @@ async function analyzeImportedScheme() {
     const result = await parseAiJson(raw, { signal: requestController.signal, requestLabel: '方案资料分析', maxTokens: 6500 });
     const devices = (Array.isArray(result.devices) ? result.devices : []).map((item, index) => typeof item === 'string'
       ? deviceFromLine(sanitizeTechnicalText(item), index)
-      : { id: `device-import-${index + 1}`, model: sanitizeTechnicalText(item.model || item.name || '').trim(), role: sanitizeTechnicalText(item.role || item.purpose || '').trim() }).filter(item => item.model);
+      : { id: `device-import-${index + 1}`, ...normalizeSchemeDevice(item) }).filter(item => item.model);
     const functions = (Array.isArray(result.functions) ? result.functions : []).map(item => sanitizeTechnicalText(typeof item === 'string' ? item : item.name || item.description || '')).filter(Boolean);
     if (!result.title && !project.title) throw new Error('方案中没有识别到论文题目');
     if (!devices.length && !functions.length) throw new Error('方案中没有识别到器件或功能，请检查导入内容');
@@ -2650,7 +2663,9 @@ function flattenPlannedSections(items, chapterId, output = []) {
 
 function artifactPlanKey(item) {
   const title = String(item.title || '').replace(/[\s，,。；;、：:（）()“”'"·.]/g, '').toLowerCase();
-  return `${item.chapterId}|${item.type}|${title}`;
+  const scope = (item.sourceFactIds || []).map(id=>project.paper.factSheet?.devices?.find(d=>d.id===id))
+    .filter(Boolean).map(d=>[d.boardId,d.channel].filter(Boolean).join('/')).filter(Boolean).sort().join(',');
+  return scope+'|'+`${item.chapterId}|${item.type}|${title}`;
 }
 
 function mergeRequiredArtifacts(outline, planned = []) {
@@ -3535,7 +3550,7 @@ function normalizeChapterText(value, chapter) {
     .replace(/(^|\n)(表\s*\d+\s*[-－—.]\s*\d+\s+[^\n|]+)[ \t]*(?=\n\|)/g, '$1$2\n')
     .replace(/【非正文·图[^】]*(?:待插入|插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/【非正文·(?:待插入|此处插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
-    .replace(/(【非正文·插图位置：[^】]+】)[\s\S]*?【非正文结束】/g, '$1\n【非正文结束】')
+    .replace(/(【非正文·插图位置：[^】]+】)(?:(?!【非正文)[\s\S])*?【非正文结束】/g, '$1\n【非正文结束】')
     .replace(/\n{3,}/g, '\n\n');
   if (!hasChapterRole(chapter, 'introduction')) text = text.replace(/\[(\d+)\]/g, '');
   return text.trim();
@@ -4831,3 +4846,5 @@ function bindEvents() {
 }
 
 init();
+
+mountPhotoPack();

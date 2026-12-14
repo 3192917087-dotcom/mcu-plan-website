@@ -104,3 +104,8 @@
 .crop-grid button small{display:block;margin-top:3px;color:#64789a;font-weight:400;font-size:11px}
 
 #model-changes{background:#edf5ff;color:#234589;font-size:14px;line-height:1.7;border:1px solid #d8e4fd;border-radius:12px;padding:12px 16px;margin:12px 0;overflow-wrap:anywhere}
+
+.photo-pack-card input[type=file]{display:block;width:100%;max-width:100%;min-height:52px;padding:8px;border:1px dashed #abbfe5;background:#f6f9ff;border-radius:12px;color:#42526b}
+.photo-pack-card input::file-selector-button{background:#244bcc;color:white;border:0;border-radius:7px;padding:9px 15px;margin-right:12px;cursor:pointer}
+.photo-pack-card small{color:#526583;line-height:1.7}
+.photo-pack-card summary span{overflow-wrap:anywhere}

@@ -1,5 +1,5 @@
 import {resolveModels} from './hardware-models.js?v=20261213-6';
-import { deviceNames, availableCrops, pairCircuits } from './circuit-match.js?v=20261213-6';
+import { deviceNames, availableCrops, pairCircuits } from './circuit-match.js?v=20261214-1';
 // Keep advanced inputs accessible without putting every field on the first screen.
 const byId=id=>document.getElementById(id);
 export function mountIntake() {

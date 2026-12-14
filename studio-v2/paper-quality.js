@@ -314,6 +314,24 @@ function normalizeReferenceVariants(text, kind, number) {
   });
 }
 
+// Keep the first image marker and its caption. Never match the prose between two blocks.
+export function dedupeImageMarkers(value,artifacts=[]) {
+  const seen=new Set(), seenTitles=new Set();
+  const uniqueTitles=new Set(artifacts.filter(a=>a.figureNumber && artifacts.filter(b=>b.figureNumber && b.title===a.title).length===1).map(a=>String(a.title||"").trim()));
+  return String(value).replace(/【非正文·插图位置[：:]\s*图\s*(\d+)\s*[-－—.]\s*(\d+)\s*([^】\n]*)】(?:\s*【非正文结束】)?(?:[ \t]*\n\s*图\s*\1\s*[-－—.]\s*\2\s+([^\n]+))?/g,
+    (block,chapter,index,title,caption)=>{
+      const key=chapter+'-'+index;
+      const planned=uniqueTitles.has(title.trim());
+      if(!seen.has(key) && !(planned && seenTitles.has(title.trim()))){
+        seen.add(key);
+        seenTitles.add(title.trim());
+        return block;
+      }
+      const clean=s=>s.replace(/\s+/g,'');
+      return caption && clean(caption)!==clean(title) ? '\n图'+key+' '+caption : '';
+    });
+}
+
 export function synchronizeArtifactPresentation(content = '', artifacts = []) {
   let text = String(content || '').replace(/\r\n?/g, '\n');
   (artifacts || []).forEach(artifact => {
@@ -325,7 +343,9 @@ export function synchronizeArtifactPresentation(content = '', artifacts = []) {
     if (kind === 'figure') {
       const titlePattern = escapeRegExp(title);
       const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*[^】]*${titlePattern}[^】]*】`);
-      const header = text.match(headerPattern)?.[0];
+      const sameTitle = artifacts.filter(a=>a.title===title && a.figureNumber).length>1;
+      const numbered = new RegExp('【非正文·(?:插图位置|Mermaid(?:图|流程图)?)[：:]\\s*图\\s*'+escapeRegExp(number)+'\\s+'+titlePattern+'\\s*】');
+      const header = text.match(numbered)?.[0] || (!sameTitle && text.match(headerPattern)?.[0]);
       if (!header) return;
       const headerType = header.match(/^【非正文·([^：:]+)[：:]/)?.[1] || '插图位置';
       const normalizedHeader = `【非正文·${headerType}：图${number} ${title}】`;
@@ -346,7 +366,7 @@ export function synchronizeArtifactPresentation(content = '', artifacts = []) {
       if (linePattern.test(text)) text = text.replace(linePattern, `表${number} ${title}`);
     }
   });
-  return text.replace(/\n{3,}/g, '\n\n').trim();
+  return dedupeImageMarkers(text,artifacts).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function mergeFinalQualityIssues(localIssues = [], aiIssues = []) {

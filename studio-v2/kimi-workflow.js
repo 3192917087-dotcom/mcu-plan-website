@@ -2,7 +2,7 @@ import {resolveModels} from './hardware-models.js?v=20261213-6';
 import {extractProgram, stripProgramComments, maskSecrets} from './program-reader.js?v=20261213-6';
 import { activeChapterRecords } from './outline-policy.js?v=20261213-2';
 import { applyExactPatches } from './ai-runtime.js?v=20261017-1';
-import { devicePlanGroups, paperMaterialPreflight } from './paper-preflight.js?v=20261017-2';
+import { devicePlanGroups, paperMaterialPreflight } from './paper-preflight.js?v=20261214-1';
 
 export function inputStamp(value) {
   // A cache revision only; this is not a cryptographic or credential protection function.

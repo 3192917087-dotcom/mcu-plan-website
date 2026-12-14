@@ -1,4 +1,4 @@
-import { devicePlanGroups } from './paper-preflight.js?v=20261017-2';
+import { devicePlanGroups } from './paper-preflight.js?v=20261214-1';
 import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261018-3';
 
 // Select representative core components; repeated relay channels share one

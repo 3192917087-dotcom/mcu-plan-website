@@ -34,7 +34,7 @@ const TRANSPORTS = [
 const MODULE_RULES = [
   { key: 'bluetooth', label: '蓝牙模块', category: '蓝牙(?:通信)?模块?', defaultModel: 'HC-05', models: /HC[ -]?0?[568]\b|HM[ -]?10\b|JDY[ -]?\d+\b|AT[ -]?09\b/i, usage: /蓝牙|Bluetooth|HC[ -]?0?[568]\b|HM[ -]?10\b|JDY[ -]?\d+\b|AT[ -]?09\b/i },
   { key: 'voice', label: '语音控制模块', category: '(?:离线)?语音(?:识别|控制)?模块?', defaultModel: 'Asrpro', models: /ASR[ -]?PRO\b|LD3320\b|SU[ -]?0?[123]\b|CI[ -]?0?3T\b|LDV7\b|WTK6900\b/i, usage: /ASR[ -]?PRO|LD3320|SU[ -]?0?[123]\b|CI[ -]?0?3T\b|LDV7|语音(?:识别|控制|交互|模块)|离线语音/i },
-  { key: 'motorDriver', label: '电机驱动模块', category: '(?:电机|马达|步进电机)驱动(?:芯片|模块)?', defaultModel: 'TB6612', models: /TB6612(?:FNG)?\b|L298N?\b|L293D?\b|ULN2003\b|DRV8833\b|L9110S?\b|A4988\b|DRV8825\b/i, usage: /TB6612|L298|L293|ULN2003|DRV8833|L9110|A4988|DRV8825|(?:电机|马达|步进).*驱动|驱动.*(?:电机|马达|步进)/i },
+  { key: 'motorDriver', label: '电机驱动模块', category: '(?:电机|马达|步进电机)驱动(?:芯片|模块)?', defaultModel: 'TB6612', models: /TB6612(?:FNG)?\b|L298N?\b|L293D?\b|ULN2003A?\b|DRV8833\b|L9110S?\b|A4988\b|DRV8825\b/i, usage: /TB6612|L298|L293|ULN2003|DRV8833|L9110|A4988|DRV8825|(?:电机|马达|步进).*驱动|驱动.*(?:电机|马达|步进)/i },
 ];
 
 function compact(value) { return String(value || '').replace(/[\s_（）()·-]/g, '').toLowerCase(); }
@@ -63,7 +63,10 @@ function modulePolicy(title, requirements) {
         else if (matches.length) specified = distinct(matches.map(match => match[0]));
       }
     }
-    return [rule.key, { models: specified.length ? specified : [rule.defaultModel], explicit: specified.length > 0 }];
+    const stepper = rule.key==='motorDriver' && [title,requirements].some(text=>positiveMention(text,/28BYJ[- ]?48|单极性步进/i));
+    const mixed = stepper && /直流(?:减速)?电机/.test(title+requirements);
+    const defaults = stepper ? (mixed ? ['ULN2003','TB6612'] : ['ULN2003']) : [rule.defaultModel];
+    return [rule.key, { models: specified.length ? specified : defaults, explicit: specified.length > 0 }];
   }));
 }
 
@@ -264,10 +267,17 @@ export function schemeResultIssues(result, policy) {
     if (wifiDevice && positiveMention(functionText, TRANSPORTS[0][1])) issues.push('器件采用WiFi模块，APP交互功能不能改写为蓝牙；请统一实际通信链路');
   }
   const moduleMatches = (text, model) => new RegExp(`${model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[- ]/g, '[- ]?')}(?![A-Za-z0-9])`, 'i').test(text)
+    || (compact(model) === 'uln2003' && /ULN2003A\b/i.test(text))
     || (compact(model) === 'tb6612' && /TB6612FNG/i.test(text));
   for (const rule of MODULE_RULES) {
-    const expected = policy.modules?.[rule.key];
+    let expected = policy.modules?.[rule.key];
     if (!expected) continue;
+    const parts = devices.map(d=>d.model).join(' ');
+    if (rule.key==='motorDriver' && !expected.explicit && /28BYJ[- ]?48/i.test(parts + ' ' + functionText)) {
+      const mixed = /直流(?:减速)?电机/.test(parts + ' ' + functionText);
+      expected = {...expected, models:mixed ? ['ULN2003','TB6612'] : ['ULN2003']};
+      if (!/ULN2003/i.test(parts)) issues.push('28BYJ-48 步进电机需要配套 ULN2003 驱动板');
+    }
     const matchingDevices = devices.filter(device => rule.usage.test(`${device.model || ''} ${device.role || ''}`)
       && !/主控|主控制器|单片机|开发板/.test(device.role || ''));
     matchingDevices.forEach(device => {

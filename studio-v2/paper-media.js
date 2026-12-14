@@ -1,4 +1,6 @@
-import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261213-6';
+import {photoIndex,packGroup,packedImage} from './photo-pack.js?v=20261214-1';
+import {controllerRegion} from './controller-region.js?v=20261214-1';
+import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261214-1';
 import {COMPONENTS} from './component-catalog.js?v=20261213-2';
 const norm = text => String(text||'').normalize('NFKC').toUpperCase().replace(/[\s._\-–—·（()）/]/g,'');
 const options = COMPONENTS.flatMap(record=>record.aliases.map(alias=>({alias:norm(alias),record}))).sort((a,b)=>b.alias.length-a.alias.length);
@@ -34,7 +36,25 @@ export function pickCircuit(artifact,files) {
   const crops=availableCrops(files);
   return asPng(crops[pairCircuits([artifact.title],crops).chosen.get(0)]);
 }
+// Checked white-background views from the original component directory.
+const whiteViews={
+  adxl345:'3',bh1750:'34',bluetooth:'124',byj48:'12',dht11:'12',dht11bare:'12',
+  ds1302:'14',ds18b20:'2',esp01s:'125',f103:'125',flame:'3',hcsr04:'14',
+  infrared:'1',l298n:'1',mfrc522:'2',mpu6050:'31',mq135:'12',mq2:'1',neo6m:'2',
+  nrf24:'4',oled096:'135',pulse:'1',sg90:'123',sound:'2',speed:'23',vibration:'1',water:'2',
+  dht22:'4',bme280:'1',bmp280:'1',hcsr501:'2',pico:'1',pico2:'1',ds1307:'12'
+};
+function whiteGroup(title){
+  const key=norm(title);
+  if(/HC06|HC08|MAX30\d+|XLITR|ATGM|防水|探头|SG90[DS]/.test(key))return;
+  const group=/(?:^|[^A-Z0-9])HC05(?![A-Z0-9])/.test(key) ? COMPONENTS.find(g=>g.id==='bluetooth') : componentFor(title);
+  const ids=whiteViews[group?.id];
+  if(!ids)return;
+  const files=group.files.filter(pic=>ids.includes(pic.name.match(/-(\d+)\.jpg$/)?.[1]));
+  if(files.length)return {...group,files};
+}
 export async function paperImages(project){
+  const local=(project.paper.artifacts||[]).some(a=>a.type==='device-image') ? await photoIndex() : [];
   const images={},cache=new Map();
   const materials=project.paper.materials;
   const circuits=(project.paper.artifacts||[]).filter(a=>a.type==='circuit' && a.figureNumber && !/PCB|布局|布线/i.test(a.title));
@@ -50,7 +70,13 @@ export async function paperImages(project){
     if(!key)continue;
     try{
       if(item.type==='device-image'){
-        const group=componentFor(item.title);
+        const selected=packGroup(item.title,local);
+        if(selected){
+          const row=selectPhoto(selected,project.id,localStorage);
+          if(!cache.has(row.path))cache.set(row.path,await packedImage(row));
+          if(cache.get(row.path)){images[key]=cache.get(row.path);continue;}
+        }
+        const group=whiteGroup(item.title);
         if(!group) continue;
         const pic=selectPhoto(group,project.id,localStorage);
         if(!cache.has(pic.name)){
@@ -98,7 +124,7 @@ export async function readCircuitPage(page,content,fileName,pageNumber,devicesTe
   const anchors=candidates.filter(t=>{
     if(suffix.test(t.t))return true;
     if(t.h<typical*1.55 || t.h<headingSize*.78)return false;
-    return /[\u3400-\u9fff]{2}/.test(t.t) || /^(?:Bluetooth|Display|Power|Controller|Motor|Driver|Servo|Keys?)$/i.test(t.t);
+    return /[\u3400-\u9fff]{2}/.test(t.t) || /^(?:Bluetooth|Display|Power|Controller|Motor|Driver|Servo|Keys?|LED|PM2[.]5)$/i.test(t.t);
   });
   // For uncaptioned sheets, use distinct component models only when each has
   // a unique printed location. Model text must remain visible in the crop.
@@ -142,7 +168,33 @@ export async function readCircuitPage(page,content,fileName,pageNumber,devicesTe
   }
   const borders=[edge(true,false),edge(true,true),edge(false,false),edge(false,true)];
   const [l,r,t,b]=borders.every(Boolean)?borders:[0,0,0,0];
-  const regions = circuitRegions(anchors,ink,l,t,W-r,H-b);
+  const missingController=!anchors.some(a=>/主控|单片机|最小系统|核心板|^Controller$|^MCU$/i.test(a.t));
+  const uncaptioned=anchors.every(a=>!a.h || a.modelOnly);
+  const parts=uncaptioned ? [] : null;
+  const box=missingController && controllerRegion(texts,ink,W,H,[l,r,t,b],parts);
+  let regions;
+  if(box && parts){
+    // Captions may be outlines (no searchable PDF text). Keep only isolated
+    // regions with a legible part number or an unambiguous circuit signature.
+    regions=[{...box,a:{t:'主控'}}];
+    for(const {tokens,...bounds} of parts){
+      const words=tokens.map(v=>v.t);
+      const label=words.find(w=>/^(?:DHT\d+|MQ-?\d+|ESP-?01S|TB6612(?:FNG)?|INA2\d+|DS18B20|OLED|AMS1117[-\d.V]*|HX711|HC-?0[56]|SG90|PAJ7620U2|L298N)$/i.test(w))
+        || anchors.find(a=>a.modelOnly && a.cx>=bounds.left && a.cx<=bounds.right && a.cy>=bounds.top && a.cy<=bounds.bottom)?.t
+        || (words.some(w=>/^BUZ\d+$/.test(w)) && '蜂鸣器')
+        || (new Set(words.filter(w=>/^K\d+$/.test(w))).size>=2 && '按键')
+        || (words.some(w=>/^DC\d+$/.test(w)) && words.some(w=>/^SW\d+$/.test(w)) && '电源开关')
+        || (words.includes('LED_5MM') && words.length<18 && 'LED');
+      if(!label)continue;
+      let top=bounds.top;
+      const caption=tokens.find(v=>/^wifi$/i.test(v.t) && v.h>typical*1.55);
+      if(caption && tokens.every(v=>v===caption || v.y-v.h>caption.y))top=Math.ceil(caption.y+caption.h*.12);
+      regions.push({...bounds,top,a:{t:label}});
+    }
+  }else{
+    if(box)anchors.push({t:'主控',modelOnly:true,h:typical,cx:(box.left+box.right)/2,cy:(box.top+box.bottom)/2,box});
+    regions=circuitRegions(anchors,ink,l,t,W-r,H-b).map(region=>region.a.box ? {...region,...region.a.box} : region);
+  }
   const crops=[];
   for(const {a,left,right,top,bottom} of regions){
     const inner=texts.filter(token=>token.cx>=left&&token.cx<right&&token.cy>=top&&token.cy<bottom&&
