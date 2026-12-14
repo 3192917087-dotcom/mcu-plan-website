@@ -1,6 +1,6 @@
-import {photoIndex,packGroup,packedImage} from './photo-pack.js?v=20261214-1';
+import {photoIndex,packGroup,packedImage} from './photo-pack.js?v=20261214-2';
 import {controllerRegion} from './controller-region.js?v=20261214-1';
-import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261214-1';
+import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261214-2';
 import {COMPONENTS} from './component-catalog.js?v=20261213-2';
 const norm = text => String(text||'').normalize('NFKC').toUpperCase().replace(/[\s._\-–—·（()）/]/g,'');
 const options = COMPONENTS.flatMap(record=>record.aliases.map(alias=>({alias:norm(alias),record}))).sort((a,b)=>b.alias.length-a.alias.length);
@@ -54,7 +54,7 @@ function whiteGroup(title){
   if(files.length)return {...group,files};
 }
 export async function paperImages(project){
-  const local=(project.paper.artifacts||[]).some(a=>a.type==='device-image') ? await photoIndex() : [];
+  const photos=photoIndex();
   const images={},cache=new Map();
   const materials=project.paper.materials;
   const circuits=(project.paper.artifacts||[]).filter(a=>a.type==='circuit' && a.figureNumber && !/PCB|布局|布线/i.test(a.title));
@@ -70,11 +70,14 @@ export async function paperImages(project){
     if(!key)continue;
     try{
       if(item.type==='device-image'){
-        const selected=packGroup(item.title,local);
+        const selected=packGroup(item.title,photos);
         if(selected){
-          const row=selectPhoto(selected,project.id,localStorage);
-          if(!cache.has(row.path))cache.set(row.path,await packedImage(row));
-          if(cache.get(row.path)){images[key]=cache.get(row.path);continue;}
+          const first=selectPhoto(selected,project.id,localStorage);
+          for(const row of [first,...selected.files.filter(pic=>pic!==first)]){
+            if(!cache.has(row.path))cache.set(row.path,await packedImage(row).catch(()=>undefined));
+            if(cache.get(row.path)){images[key]=cache.get(row.path);break;}
+          }
+          if(images[key])continue;
         }
         const group=whiteGroup(item.title);
         if(!group) continue;
@@ -179,7 +182,7 @@ export async function readCircuitPage(page,content,fileName,pageNumber,devicesTe
     regions=[{...box,a:{t:'主控'}}];
     for(const {tokens,...bounds} of parts){
       const words=tokens.map(v=>v.t);
-      const label=words.find(w=>/^(?:DHT\d+|MQ-?\d+|ESP-?01S|TB6612(?:FNG)?|INA2\d+|DS18B20|OLED|AMS1117[-\d.V]*|HX711|HC-?0[56]|SG90|PAJ7620U2|L298N)$/i.test(w))
+      const label=words.find(w=>/^(?:DHT\d+|MQ-?\d+|ESP-?01S|TB6612(?:FNG)?|INA2\d+|ADC0832|PCF8591|ADS1115|DS18B20|OLED|AMS1117[-\d.V]*|HX711|HC-?0[56]|SG90|PAJ7620U2|L298N)$/i.test(w))
         || anchors.find(a=>a.modelOnly && a.cx>=bounds.left && a.cx<=bounds.right && a.cy>=bounds.top && a.cy<=bounds.bottom)?.t
         || (words.some(w=>/^BUZ\d+$/.test(w)) && '蜂鸣器')
         || (new Set(words.filter(w=>/^K\d+$/.test(w))).size>=2 && '按键')

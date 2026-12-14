@@ -8,7 +8,7 @@
   <link rel="icon" href="studio-mark.svg">
   <link rel="stylesheet" href="styles.css?v=20261118-2">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
-  <link rel="stylesheet" href="intake.css?v=20261214-1">
+  <link rel="stylesheet" href="intake.css?v=20261214-2">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳到主要内容</a>
@@ -342,16 +342,7 @@
                     <summary><strong>实物与测试</strong><span>有记录时填写</span></summary>
                     <div class="fold-body field-grid">
                       <label class="field" for="paper-test-info"><span>测试记录</span><textarea id="paper-test-info" rows="5" placeholder="已有测试数据、操作步骤或测试条件"></textarea></label>
-                      <label class="field" for="paper-photo-notes"><span>实物与照片说明</span><textarea id="paper-photo-notes" rows="4" placeholder="已有实物图、需要预留的展示图"></textarea></label>
-                    </div>
-                  </details>
-                  <details class="photo-pack-card">
-                    <summary><strong>模块实物图</strong><span id="photo-pack-state" role="status">已启用内置白底图，可补充本地图片包</span></summary>
-                    <div class="fold-body">
-                      <label class="field" for="photo-pack"><span>选择「白底模块实物图.zip」原包</span>
-                        <input type="file" id="photo-pack" accept=".zip,application/zip">
-                        <small>每个浏览器导入一次即可。图片仅保存在此浏览器，不发送给模型。更换浏览器或清除网站数据后需重新导入。</small>
-                      </label>
+                      <label class="field" for="paper-photo-notes"><span>实物与照片说明 <small>导出时自动匹配内置白底器件图</small></span><textarea id="paper-photo-notes" rows="4" placeholder="已有实物图、需要预留的展示图"></textarea></label>
                     </div>
                   </details>
                   <details id="extra-inputs">
@@ -491,9 +482,8 @@
   <script src="vendor/mammoth.browser.min.js"></script>
   <script src="vendor/pdf.min.js"></script>
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
-  <script src="vendor/jszip.min.js"></script>
   <script src="vendor/docx.umd.js"></script>
   <script src="docx-export.js?v=20261214-1"></script>
-  <script type="module" src="app.js?v=20261214-1"></script>
+  <script type="module" src="app.js?v=20261214-2"></script>
 </body>
 </html>

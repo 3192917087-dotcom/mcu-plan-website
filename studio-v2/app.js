@@ -1,19 +1,18 @@
-import {mountPhotoPack} from './photo-pack.js?v=20261214-1';
 import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261214-1';
 import { guideWriting, styleWarnings } from './writing-policy.js?v=20261214-1';
-import { mountIntake, showCircuitPreviews } from './intake.js?v=20261214-1';
+import { mountIntake, showCircuitPreviews } from './intake.js?v=20261214-2';
 import {shouldReadProgram, templateMode} from './program-reader.js?v=20261214-1';
-import {paperImages,readCircuitPage} from './paper-media.js?v=20261214-1';
+import {paperImages,readCircuitPage} from './paper-media.js?v=20261214-2';
 import {citationKey,readCnkiPaste,citationOutsideReview} from './reference-reader.js?v=20261213-2';
 import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261214-1';
+import * as Prompts from './prompts.js?v=20261214-2';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261213-2';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, paperMaterialPreflight } from './paper-preflight.js?v=20261214-1';
-import { buildSchemePolicy, schemeResultIssues } from './scheme-policy.js?v=20261214-1';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from './scheme-policy.js?v=20261214-2';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261118-1';
 import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261214-1';
@@ -30,7 +29,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261214-1';
+const APP_VERSION = '20261214-2';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -1361,6 +1360,7 @@ async function generateScheme(event) {
       const devices = (Array.isArray(result.devices) ? result.devices : []).map(normalizeSchemeDevice).filter(item => item.model);
       const functionCheck = schemeFunctionDiagnostics(result.functions);
       const candidate = { title: sanitizeTechnicalText(result.title || project.scheme.title), devices, functions: functionCheck.valid };
+      completeSchemeAdc(candidate, policy);
       validationIssues = schemeResultIssues(candidate, policy);
       if (!validationIssues.length) { structured = candidate; break; }
       previousResult = candidate;
@@ -4846,5 +4846,3 @@ function bindEvents() {
 }
 
 init();
-
-mountPhotoPack();
