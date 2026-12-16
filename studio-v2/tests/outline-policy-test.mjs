@@ -44,7 +44,7 @@ const payload=JSON.parse(messages[1].content);
 assert.equal(payload.referenceUnits.length,parsed.units.length);
 assert.equal(Object.hasOwn(payload,'outlineVariationReference'),false,'不能再给AI一份默认完整目录作为锚点');
 assert.doesNotMatch(Prompts.chapterResponsibilities('introduction'),/只设四个二级小节/,'正文写作不得推翻参考目录');
-assert.match(messages[0].content,/选型已有位置就沿用，不强行迁往第二章/,'明确选型位置优先于默认章节安排');
+assert.match(messages[0].content,/关键器件选型只在第二章/,'参考只能提供内容方向');
 const relocated = {chapters:flexible,referenceUsage:[{referenceId:'reference-1',action:'adapted',sections:['2.2.1','3.2'],reason:'主控选型集中在第二章，第三章保留最小系统电路以避免重复'}]};
 assert.ok(referenceAdoptionIssues(relocated,'3.1主控选择与最小系统电路').some(issue=>issue.includes('不能迁往')),'参考已指定选型第三章，不能默认移回第二章');
 const microcontrollerPlan = structuredClone(relocated);
@@ -71,7 +71,7 @@ function sandboxFor(project,callAi){
     inferChapterKind:()=>'',desiredBodyChars:()=>15000,paperApiConfig:()=>({provider:'deepseek',chatModel:'deepseek-v4-pro'}),
     paperWritingMessages:m=>m,callAi,parseJsonResponse:JSON.parse,saveGenerationCheckpoint:async()=>{},nowIso:()=> 'test-time',
   });
-  vm.runInContext(['flattenPlannedSections','normalizeOutlinePlanResult','outlinePlanIssues','planOutlineForPaper'].map(extract).join('\n'),sandbox);
+  vm.runInContext(['normalizeOutlinePlanResult','outlinePlanIssues','planOutlineForPaper'].map(extract).join('\n'),sandbox);
   return sandbox;
 }
 // Cache includes the reference, model, rule version and target, and can be bypassed for a fresh draft.
@@ -85,18 +85,23 @@ function sandboxFor(project,callAi){
   project.paper.materials.outlineReferenceText='4.3信息采集程序设计';
   await vm.runInContext('planOutlineForPaper({aborted:false})',sandbox);
   assert.equal(calls,1,'修改参考目录必须重新规划');
+  assert.equal(project.paper.outlinePlanning.source,'ai-reference');
+  assert.equal(project.paper.outlinePlanning.referenceUsage[0].sections[0],'4.3');
+  assert.equal(project.paper.outline[2].title,'系统硬件设计');
+  assert.equal(project.paper.outline[3].title,'系统软件设计');
   await vm.runInContext('planOutlineForPaper({aborted:false},{force:true})',sandbox);
   assert.equal(calls,2,'用户重新生成整篇时重新规划目录');
 }
-// Invalid planning must stop before paid chapter writing, preserving the previous draft.
+// An unusable reference response may not block generation or overwrite an old draft.
 {
   let calls=0;
-  const project={title:'环境监测',factRevision:'f1',paper:{factSheet:facts,materials:{outlineReferenceText:'各章需要本章小结'},generation:{},outline:structuredClone(outline),chapters:{3:{content:'已有完整章节'}},outlinePlanning:{}}};
+  const project={title:'环境监测',factRevision:'f1',paper:{factSheet:facts,materials:{outlineReferenceText:'第三章 软硬件设计与实现\n第四章 系统测试\n第五章 总结'},generation:{},outline:structuredClone(outline),chapters:{3:{content:'已有完整章节'}},outlinePlanning:{}}};
   const sandbox=sandboxFor(project,async()=>{calls++;return '{"chapters":[]}';});
-  await assert.rejects(vm.runInContext('planOutlineForPaper({aborted:false})',sandbox),/尚未开始正文写作/);
-  assert.equal(calls,2);
-  assert.deepEqual(project.paper.outline,outline);
-  assert.equal(project.paper.chapters[3].content,'已有完整章节');
-  assert.equal(project.paper.outlinePlanning.status,'failed');
+  await vm.runInContext('planOutlineForPaper({aborted:false})',sandbox);
+  assert.equal(calls,1);
+  assert.equal(project.paper.outline.length,6);
+  assert.equal(project.paper.outlineHistory.at(-1).chapters[3].content,'已有完整章节');
+  assert.equal(project.paper.outlinePlanning.source,'local-fallback');
+  assert.equal(project.paper.outlinePlanning.status,'ready');
 }
 console.log(JSON.stringify({referenceUnits:parsed.units.length,artifacts:artifacts.length,scenarios:10,result:'passed'}));

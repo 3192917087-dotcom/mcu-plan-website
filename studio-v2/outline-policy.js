@@ -1,7 +1,7 @@
 import {templateMode} from './program-reader.js';
 import { normalizeReferenceSource } from './reference-text.js?v=20261018-3';
 // Reference outlines are writing instructions, including incomplete and OCR-derived headings.
-export const OUTLINE_POLICY_VERSION = 8;
+export const OUTLINE_POLICY_VERSION = 9;
 export const CORE_CHAPTER_ROLES = ['introduction', 'overall', 'hardware', 'software', 'test', 'conclusion'];
 export const SELECTION_HEADING = /选型|选用|选取|器件选择|模块选择|器件比较|器件对比|方案论证|(?:主控|微控制器|传感器|芯片).{0,12}(?:选择|比较|对比)/;
 export const PCB_HEADING = /PCB|印制(?:电路)?板|电路板(?:图|设计|布局|布线)|制板|布板/i;
@@ -37,7 +37,7 @@ export function ensurePcbOutline(outline = [], facts = {}, materials = {}) {
   const reference=parseReferenceOutline(effectiveReferenceText(materials));
   const required=reference.units.find(unit=>PCB_HEADING.test(unit.text) && unit.chapterId);
   const requiredChapter=required?.chapterId || reference.chapters.find(chapter=>PCB_HEADING.test(chapter.title))?.id;
-  const chapter=outline.find(item=>item.id===requiredChapter) || findRoleChapter(outline,'hardware');
+  const chapter=outline.find(item=>item.id===requiredChapter && hasChapterRole(item,'hardware')) || findRoleChapter(outline,'hardware');
   if (!chapter) return outline;
   const summary=chapter.sections.find(section=>/^\d+\.\d+\s+.*(?:本章小结|本章总结|章节小结)/.test(section));
   const summaryNumber=summary?.match(/^\d+\.\d+/)?.[0];
@@ -402,6 +402,11 @@ export function validateOutlineStructure(plan = {}, referenceText = '', { facts 
 
 export function chapterReferenceContract(chapter, referenceText = '', usage = []) {
   const reference = parseReferenceOutline(referenceText);
+  if (usage.some(item=>item.fixedOutline)) {
+    const requirements=usage.filter(item=>item.fixedOutline && item.sections.some(n=>n.startsWith(chapter.id+'.')))
+      .map(item=>({sections:item.sections.filter(n=>n.startsWith(chapter.id+'.')),direction:item.reason}));
+    return {mode:'six-chapter',requirements,instruction:'只参考与本章实际任务相符的内容方向，不改变既定标题、职责及顺序。'};
+  }
   return { mode: reference.mode, chapter: reference.chapters.find(item=>item.id===chapter.id) || null,
     requirements: reference.units.filter(unit=>unit.chapterId===chapter.id).map(unit=>({ ...unit, adoption:usage.find(item=>item.referenceId===unit.id) || null })),
     instruction: '遵从这些标题和内容方向；项目事实允许的要求必须落实，不得改回默认章节。方向只规定写什么，例文中的行业、旧课题术语、器件、统计数据不能移植，始终围绕当前项目。仅对已说明的事实冲突做必要调整。' };

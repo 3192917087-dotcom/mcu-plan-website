@@ -66,7 +66,7 @@ const facts={controller:'STM32F103C8T6',devices:[{id:'mcu',model:'STM32F103C8T6'
   assert.deepEqual(completePartialIntroduction([outline[0]],short),[outline[0]],'局部第一章清楚时，不机械插入默认标题');
   const defaultOutline=Prompts.buildProjectOutline(facts);
   assert.ok(defaultOutline[2].sections.some(s=>/PCB/.test(s)));
-  assert.ok(defaultOutline.every(c=>/本章小结/.test(c.sections.at(-1))));
+  assert.ok(defaultOutline.slice(0,5).every(c=>/本章小结/.test(c.sections.at(-1))));
   assert.ok(!Prompts.buildProjectOutline({...facts,fixedFacts:['不使用PCB，仅使用面包板']})[2].sections.some(s=>/PCB/.test(s)));
   assert.equal(pcbDesignPolicy({},{}).tool,'嘉立创专业版');
   assert.equal(pcbDesignPolicy({fixedFacts:['默认制图软件为嘉立创专业版']},{sourceNotes:'PCB软件为Altium Designer'}).tool,'Altium Designer');

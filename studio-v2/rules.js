@@ -7,7 +7,7 @@
  */
 
 export const RULES_VERSION = '1.4.2';
-export const MIN_FINAL_BODY_CHARS = Math.ceil(15000 * .95);
+export const MIN_FINAL_BODY_CHARS = Math.ceil(15000 * .9);
 
 export const SCHEME_LEVELS = Object.freeze({
   A: Object.freeze({ minFunctions: 10, maxFunctions: 15, description: '复杂，包含云平台或 WiFi/APP 通信' }),
@@ -167,7 +167,7 @@ export const PAPER_BASE_SYSTEM_PROMPT = String.raw`
 - 没有可靠依据不写创新点；普通集成只能写主要工作或设计特点。
 - 第5章包含功能验证表，以程序和方案为依据，实测数值必须来自用户记录。
 - 致谢不得出现任何人名、学校名或单位名，不使用“时光荏苒、白驹过隙、岁月如梭”等模板开头；应围绕选题分析、硬件调试、程序验证和论文整理等实际环节表达概括性感谢。
-- 学校未明确要求时不生成本章小结。
+- 第一至第五章按目录写简短小结，第六章只写研究总结与不足展望。
 - 当前调用只完成章节合同指定的小节，不越界、不提前写后续章节。
 `.trim();
 
@@ -488,7 +488,7 @@ export function buildWordTargets(outline = buildDefaultOutline(), options = {}) 
   const complexity = options.complexity || 'medium';
   const requested = Number(options.requestedTarget || 15000);
   const totalTarget = Math.round(Math.max(3000, Number.isFinite(requested) ? requested : 15000));
-  const minimumFinal = Number(options.minimumFinal) || Math.ceil(totalTarget * .95);
+  const minimumFinal = Number(options.minimumFinal) || Math.ceil(totalTarget * .9);
   const defaultWeights = { 1: 0.14, 2: 0.16, 3: 0.24, 4: 0.26, 5: 0.16, 6: 0.04 };
   const customWeights = options.chapterWeights || {};
   const chapters = list(outline);
@@ -507,8 +507,8 @@ export function buildWordTargets(outline = buildDefaultOutline(), options = {}) 
       number: chapter.number,
       title: chapter.title,
       target,
-      targetMin: Math.floor(target * .95),
-      targetMax: Math.ceil(target * 1.05),
+      targetMin: Math.floor(target * .9),
+      targetMax: Math.ceil(target * 1.1),
     };
   });
   return { minimumFinal, totalTarget, complexity, chapters: perChapter };
@@ -1323,7 +1323,7 @@ function acknowledgmentIssues(value) {
 }
 
 /** Final deterministic gate. Semantic review should run separately after this. */
-export function runFinalQualityChecks({ project = {}, chapters = {}, outline = [], references = [], bibliography = null, artifacts = [], abstractCn = '', abstractEn = '', acknowledgment = '', minimumBodyChars = Math.ceil((Number(project?.paper?.materials?.targetBodyChars) || 15000) * .95) } = {}) {
+export function runFinalQualityChecks({ project = {}, chapters = {}, outline = [], references = [], bibliography = null, artifacts = [], abstractCn = '', abstractEn = '', acknowledgment = '', minimumBodyChars = Math.ceil((Number(project?.paper?.materials?.targetBodyChars) || 15000) * .9) } = {}) {
   const errors = [];
   const warnings = [];
   const factResult = runFactChecks(project, { phase: 'paper' });

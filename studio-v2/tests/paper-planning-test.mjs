@@ -78,7 +78,7 @@ const structures = [
   '基于Arduino的温室环境调节系统', '基于STM32的停车场管理系统',
 ].map(title => buildProjectOutline({ title, devices, functions: cases[1].functions, targetBodyChars: 15000 }).slice(1, 5).map(chapter => chapter.title).join('|'));
 assert.equal(new Set(structures).size, 1, '未提供参考目录时采用统一默认结构，三级标题仍按项目变化');
-assert.ok(buildProjectOutline().every(chapter=>chapter.sections.at(-1).endsWith('本章小结')));
+assert.ok(buildProjectOutline().slice(0,5).every(chapter=>chapter.sections.at(-1).endsWith('本章小结')));
 
 const stcDevices = [{ id: 'mcu-51', model: 'STC89C52RC', role: '主控单片机' }, { id: 'sensor-1', model: 'DS18B20', role: '温度传感器' }];
 const stcOutline = buildProjectOutline({ title: '基于51单片机的温度监测系统', devices: stcDevices, functions: cases[0].functions, targetBodyChars: 15000 });

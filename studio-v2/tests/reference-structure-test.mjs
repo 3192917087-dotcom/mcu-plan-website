@@ -103,7 +103,10 @@ const seven = [
   const artifacts=Prompts.buildArtifactPlan({...facts,outline:seven,referenceText:ref});
   assert.ok(artifacts.filter(item=>['device-image','comparison-table'].includes(item.type)).every(item=>item.chapterId==='3'));
   assert.ok(artifacts.filter(item=>item.type==='circuit').every(item=>item.chapterId==='4'));
-  const formula=artifacts.find(item=>item.type==='formula'); assert.equal(formula.chapterId,'5');
+  assert.ok(!artifacts.some(item=>item.type==='formula'),'普通温湿度采集与显示不强制公式');
+  const computed=Prompts.buildArtifactPlan({...facts,outline:seven,referenceText:ref,
+    functions:[...functions,{id:'convert',name:'土壤湿度采样值换算为百分比'}]});
+  const formula=computed.find(item=>item.type==='formula'); assert.equal(formula.chapterId,'5');
   assert.ok(!validateArtifactLedger({artifacts:[{...formula,formulaNumber:'5-1'}],outline:seven,chapters:{5:{content:'设计处理依据采用计算关系，如式（5-1）所示。\n\nx = y + 1 （5-1）\n\n式中x表示结果，y表示输入，单位均为百分比。'}}}).some(issue=>issue.id.includes('formula-wrong-chapter'))); scenarios++;
 }
 
@@ -113,7 +116,7 @@ const seven = [
   const normal=planDeviceSelection({...facts,targetBodyChars:15000});
   const expanded=planDeviceSelection({...facts,targetBodyChars:25000});
   const brief=planDeviceSelection({...facts,targetBodyChars:30000,referenceText:'第二章 总体方案\n2.1 系统需求\n2.2 系统框架'});
-  assert.equal(normal.devices.length,4); assert.ok(expanded.devices.length>normal.devices.length);
+  assert.equal(normal.devices.length,4); assert.deepEqual(expanded.devices,normal.devices);
   assert.equal(brief.mode,'brief'); assert.ok(brief.devices.length<=3);
   assert.equal(normal.devices.filter(item=>item.model.includes('继电器')).length,1);
   assert.ok(!expanded.devices.some(item=>item.id==='resistor'));
