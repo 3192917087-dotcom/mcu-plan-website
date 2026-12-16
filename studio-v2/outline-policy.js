@@ -420,10 +420,18 @@ export function synchronizePaperOrganization(content = '', chapter = {}, outline
   const sections = chapter.sections || [];
   const organizationCandidates=sections.filter(section=>/论文.*(?:结构|安排|组织)|结构安排|组织结构|章节安排/.test(section));
   const organization = organizationCandidates.find(section=>!/研究内容|主要工作|主要内容/.test(section)) || organizationCandidates[0];
-  const paragraph = `全文共分为${outline.length}章，各章安排如下。\n\n` + outline.map(item=>{
+  const style = chapter.structureId;
+  const sentences = outline.map(item=>{
     const topics=(item.sections || []).filter(section=>/^\d+\.\d+\s/.test(section) && !/本章(?:小结|总结)|章节小结/.test(section)).map(section=>section.replace(/^\d+\.\d+\s+/, '')).slice(0,3);
-    return `第${item.id}章为“${item.title}”，主要围绕${topics.join('、') || item.title}展开论述。`;
-  }).join('\n\n');
+    const label = `第${item.id}章“${item.title}”`;
+    const subject = topics.join('、') || item.title;
+    if (style === 'scenario') return `${label}关注${subject}。`;
+    if (style === 'signal') return `${label}的重点是${subject}。`;
+    if (style === 'integrated') return `${label}介绍${subject}。`;
+    if (style === 'tasks') return `${label}围绕${subject}展开。`;
+    return `第${item.id}章为“${item.title}”，主要围绕${subject}展开论述。`;
+  });
+  const paragraph = `全文共分为${outline.length}章，各章安排如下。\n\n` + sentences.join('\n\n');
   const lines=String(content).split('\n');
   const number=organization?.match(/^\d+(?:\.\d+){1,2}/)?.[0];
   const index=number ? lines.findIndex(line=>line.trim().replace(/^#{1,6}\s*/, '').startsWith(number+' ')) : -1;
@@ -436,6 +444,17 @@ export function synchronizePaperOrganization(content = '', chapter = {}, outline
       end++;
     }
     const combined=/研究内容|主要工作|主要内容/.test(organization);
+    // Keep a project-specific account when its chapter list agrees with the final plan.
+    const inventory = lines.slice(index+1,end).join('\n');
+    if (style && !/【非正文|^\s*\d+\.\d+/m.test(inventory)) {
+      const numerals = ['零','一','二','三','四','五','六','七','八','九','十','十一','十二'];
+      const digits = s => Number(s) || numerals.indexOf(s);
+      const listed = [...inventory.matchAll(/第\s*([一二三四五六七八九十\d]+)\s*章/g)];
+      const counts = [...inventory.matchAll(/(?:共|分为|分成|包括|包含)\s*([一二三四五六七八九十\d]+)\s*章/g)];
+      if (listed.length === outline.length && counts.every(m=>digits(m[1])===outline.length) &&
+        listed.every((m,i)=>digits(m[1])===Number(outline[i].id) &&
+          inventory.slice(m.index,listed[i+1]?.index).includes(outline[i].title))) return content;
+    }
     // Preserve an unusual child hierarchy while removing its stale inventory.
     if(lines.slice(index+1,end).some(line=>/^\s*\d+(?:\.\d+){1,2}\s+/.test(line))) {
       const retained=lines.slice(index+1,end).join('\n').split(/\n{2,}/).filter(block=>!/(?:全文|本论文).{0,15}(?:章|结构)|第\s*[一二三四五六七八九十\d]+\s*章/.test(block)).join('\n\n').trim();

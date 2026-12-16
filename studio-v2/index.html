@@ -8,7 +8,7 @@
   <link rel="icon" href="studio-mark.svg">
   <link rel="stylesheet" href="styles.css?v=20261118-2">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
-  <link rel="stylesheet" href="intake.css?v=20261214-2">
+  <link rel="stylesheet" href="intake.css?v=20261217-2">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳到主要内容</a>
@@ -244,6 +244,16 @@
                     <label class="field field-large" for="paper-title-input"><span>论文题目 <b>必填</b></span><input id="paper-title-input" required placeholder="输入完整论文题目"></label>
                     <label class="field target-length-field" for="paper-target-chars"><span>正文字数</span><input id="paper-target-chars" type="number" inputmode="numeric" min="3000" step="100" value="15000" aria-describedby="paper-target-chars-help"><small id="paper-target-chars-help">允许浮动 5%<span class="sr-only">，图表、标题、公式和绘图提示不计入。</span></small></label>
                   </div>
+                  <details class="structure-settings">
+                    <summary><strong>论文结构</strong><span id="structure-choice">自动轮换</span></summary>
+                    <div class="field-grid">
+                      <label class="field"><span>学校简称 <small>选填</small></span><input id="structure-school" maxlength="60" list="school-choices" placeholder="不填时共用轮换顺序" autocomplete="off"></label>
+                      <datalist id="school-choices"></datalist>
+                      <label class="field"><span>组织方式</span><select id="structure-mode"><option value="auto">自动轮换 · 五种结构</option></select></label>
+                    </div>
+                    <p id="structure-focus"></p>
+                    <small>按学校在本浏览器轮换。学校目录优先，固定大纲下只调整论述重点。同一项目续写沿用原选择。</small>
+                  </details>
                   <div class="field-grid parts-grid">
                     <label class="field" for="paper-devices"><span>器件清单 <small>选填</small></span><textarea id="paper-devices" rows="3" placeholder="每行一个，例如：STM32F103C8T6（主控）"></textarea></label>
                     <label class="field" for="paper-functions"><span>功能要求 <small>选填</small></span><textarea id="paper-functions" rows="3" placeholder="每行一项功能"></textarea></label>
@@ -485,6 +495,6 @@
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
   <script src="docx-export.js?v=20261214-1"></script>
-  <script type="module" src="app.js?v=20261217-1"></script>
+  <script type="module" src="app.js?v=20261217-2"></script>
 </body>
 </html>

@@ -1,9 +1,11 @@
+import { shapeOutline, writingFocus } from './paper-structures.js?v=20261217-2';
+export { structureFor } from './paper-structures.js?v=20261217-2';
 import { needsSupplyFigure } from './power-policy.js?v=20261215-1';
 export { factsForWriting };
 import {resolveModels} from './hardware-models.js?v=20261214-1';
 import {extractProgram} from './program-reader.js?v=20261214-1';
 import { devicePlanGroups, matchesDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261217-1';
-import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261213-2';
+import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261217-2';
 import { planDeviceSelection } from './selection-policy.js?v=20261217-1';
 export { planDeviceSelection };
 
@@ -151,8 +153,8 @@ export function assignChapterTargets(chapters = [], targetBodyChars = DEFAULT_BO
   return planned;
 }
 
-export function buildProjectOutline({ title = '', devices = [], functions = [], fixedFacts = [], materials = {}, targetBodyChars = DEFAULT_BODY_CHARS } = {}) {
-  const outline = structuredClone(DEFAULT_CHAPTERS);
+export function buildProjectOutline({ structureId = 'classic', title = '', devices = [], functions = [], fixedFacts = [], materials = {}, targetBodyChars = DEFAULT_BODY_CHARS } = {}) {
+  let outline = structuredClone(DEFAULT_CHAPTERS);
   const deviceGroups = classifyDevices(devices);
   const functionGroups = groupWorkflowFunctions(functions);
   const overall = outline.find(chapter => chapter.id === '2');
@@ -185,6 +187,11 @@ export function buildProjectOutline({ title = '', devices = [], functions = [], 
     for(const c of [hardware,software,test]) c.sections=c.sections.filter(s=>!/^\d+\.\d+\.\d+/.test(s));
   }
   if(!materials.testInfo?.trim()) test.sections=test.sections.map(t=>t.replace('系统性能与稳定性测试','功能边界与恢复条件分析'));
+  outline = shapeOutline(structureId,outline,{
+    deviceGroups, workflows:functionGroups.map(group=>group.title),
+    scenes:testScenes,selection:selectionTitles,short:targetBodyChars<10000,
+    hasRecords:Boolean(materials.testInfo?.trim()), pcb:pcbDesignPolicy({fixedFacts},materials).enabled,
+  });
   outline.forEach(chapter => {
     const last = Math.max(...chapter.sections.map(section => Number(section.match(/^\d+\.(\d+)/)?.[1] || 0)));
     chapter.sections.push(`${chapter.id}.${last + 1} 本章小结`);
@@ -590,7 +597,7 @@ export function buildDailyMotivationMessages({ date = '', slot = '', avoidTexts 
   ];
 }
 
-export function buildOutlinePlanMessages({ title, facts, materials, modelChanges, targetBodyChars = DEFAULT_BODY_CHARS, previousPlan = null, validationIssues = [] }) {
+export function buildOutlinePlanMessages({ title, facts, materials, modelChanges, structureFocus, targetBodyChars = DEFAULT_BODY_CHARS, previousPlan = null, validationIssues = [] }) {
   const repairing = Boolean(previousPlan && validationIssues.length);
   const reference = parseReferenceOutline(effectiveReferenceText(materials));
   const pcbPolicy=pcbDesignPolicy(facts,materials);
@@ -603,7 +610,7 @@ export function buildOutlinePlanMessages({ title, facts, materials, modelChanges
 参考解读分三类：
 1. referenceStructure.mode为detailed时，保持清楚的章数、章名、内容分工和二三级层级，把当前方案对应到原位置；占位符和旧课题器件可替换。只有事实不适用、内容缺失或明显重复时才做必要调整并解释。选型已有位置就沿用，不强行迁往第二章。
 2. mode为partial时，结合章标题、局部编号和文字说明恢复可辨识框架。chapterCount有值即为明确总章数，不得擅自增加；为null表示没有充分证据，不能把截取到的最高章号当作总章数。已见的小结及“各章有小结”要求必须保留；未显示的部分补齐，不能以信息不全为由回退整套默认目录。只有前五章且未见结论也未明确共五章时，可以补总结；明确五章时应把必要职责归入合并章节，不能直接加第六章。如果unnumberedConclusion为true且总章数尚未确定，说明参考在编号章节后另列了结论，应把这部分整理成独立末章，不能揉进测试小节或本章小结。
-3. 未提供参考时由程序采用默认目录，各章额外有本章小结，不需你另造结构。
+3. writingFocus只用于安排参考未约束的内容与论证顺序，不能改变参考已规定的章数、层级、标题、引用和选型位置。无参考时沿用程序生成的目录，修复时只处理所列问题。
 
 允许3至12章，连续编号。六种内容职责introduction、overall、hardware、software、test、conclusion必须得到覆盖，但不要求各占一章。可以增加requirement相关技术章，或用implementation章合并硬件与软件。每章roles列出实际承担的核心职责；额外需求/技术章可用空数组。kind用最适合的主职责，软硬件合章用implementation，额外需求用requirement，其他用other。首章承担introduction。一个章节合并多种职责时，各自用明确小节分开，禁止内容重复。不要给不相关章错误添加roles来凑覆盖。
 
@@ -621,6 +628,7 @@ referenceUnits每项必须且只能有一条referenceUsage：referenceId原样�
     title,
     targetBodyCharacters: Math.round(Math.max(3000, Number(targetBodyChars) || DEFAULT_BODY_CHARS)),
     confirmedFacts: { controller: facts?.controller, boards: facts?.boards || [], devices: facts?.devices || [], functions: facts?.functions || [], fixedFacts: facts?.fixedFacts || [] },
+    writingFocus: structureFocus,
     userReferenceOutline: reference.rawText || '未提供，依据当前项目独立组织结构',
     referenceUnits: reference.units,
     referenceStructure: {mode:reference.mode,chapters:reference.chapters,chapterCount:reference.chapterCount,minimumChapterCount:reference.minimumChapterCount,allChaptersHaveSummary:reference.allChaptersHaveSummary,unnumberedConclusion:reference.unnumberedConclusion},
@@ -657,7 +665,7 @@ export function chapterResponsibilities(kind) {
 
 export function referenceWritingPolicy(project,chapter) {
   const paper=project.paper;
-  return {referenceContract:chapterReferenceContract(chapter,effectiveReferenceText(paper.materials),paper.outlinePlanning?.referenceUsage),
+  return {writingFocus:writingFocus(paper,chapter),referenceContract:chapterReferenceContract(chapter,effectiveReferenceText(paper.materials),paper.outlinePlanning?.referenceUsage),
     pcbPolicy:pcbDesignPolicy(paper.factSheet,paper.materials),
     paperOrganization:hasChapterRole(chapter,'introduction') ? {chapterCount:(paper.outline || []).length,chapters:(paper.outline || []).map(item=>({id:item.id,title:item.title})),instruction:'论文组织结构必须逐章写全此目录，不能省略最后结论章'} : null};
 }
@@ -683,6 +691,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
   const selection = planDeviceSelection({...facts,targetBodyChars:project.paper.materials.targetBodyChars || DEFAULT_BODY_CHARS,referenceText:effectiveReferenceText(project.paper.materials)});
   const systemPrompt = `你是单片机方向本科毕业论文写作者。写作水平符合普通本科生，内容具体、自然、严谨，背景只写与本课题直接相关的实际问题和约束。不要输出解释、写作计划或质量自评，直接输出本章正文。
 
+按writingFocus组织当前章节的论证，优先写本项目实际功能、可追溯的设计决策及依据。目录和事实优先，不加入其他课题的内容。
 通用铁律：
 1. 器件名称以核对后的 confirmedFacts 为准，原方案、程序文件名或库名中的旧型号不能重新作为实装型号。不得改换主控、器件、引脚、接口、功能。
 1.1 区分芯片型号与模块型号，保持与项目资料一致。
@@ -703,6 +712,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
   const userPayload = {
     title: project.title,
     chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, roles:chapterRoles(chapter), requiredSections: chapter.sections, responsibility: chapterResponsibilities(chapter), targetCharacters: target },
+    writingFocus: writingFocus(project.paper,chapter),
     contentRouting: outline.map(item => ({id:item.id,title:item.title,roles:chapterRoles(item),sections:item.sections})),
     referenceContract:chapterReferenceContract(chapter,effectiveReferenceText(project.paper.materials),project.paper.outlinePlanning?.referenceUsage),
     paperOrganization:hasChapterRole(chapter,'introduction') ? {chapterCount:outline.length,chapters:outline.map(item=>({id:item.id,title:item.title})),instruction:'论文组织结构必须写全这些一级章节，编号和名称均以此为准'} : null,
@@ -756,7 +766,7 @@ export function buildExtrasMessages(project) {
       role: 'system',
       content: '摘要段落规则：中文摘要和英文摘要都必须分为2至3个自然段，段落之间使用空行分隔；每段承担不同信息：研究背景与目的、总体设计与功能、验证结果与结论。不要把摘要写成一个连续大段。',
     },
-    { role: 'user', content: JSON.stringify({ title: project.title, chapters }, null, 2) },
+    { role: 'user', content: JSON.stringify({ title: project.title, writingFocus:writingFocus(project.paper), chapters }, null, 2) },
   ];
 }
 

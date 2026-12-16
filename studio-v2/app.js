@@ -1,3 +1,4 @@
+import { structures, structureSettings, structureFor, assignStructure } from './paper-structures.js?v=20261217-2';
 import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261217-1';
 import { applyPowerPolicy } from './power-policy.js?v=20261215-1';
 import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261214-1';
@@ -10,8 +11,8 @@ import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261217-1';
-import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261213-2';
+import * as Prompts from './prompts.js?v=20261217-2';
+import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261217-2';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261217-1';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from './scheme-policy.js?v=20261214-2';
@@ -31,7 +32,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261217-1';
+const APP_VERSION = '20261217-2';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -450,6 +451,7 @@ function createBlankProject(name = '未命名项目', start = 'paper') {
       factSheet: {
         controller: '', boards: [], devices: [], functions: [], mappings: [], powerNotes: [], fixedFacts: [], conflicts: [], conflictsAcknowledged: false, analyzedAt: '', confirmedAt: '',
       },
+      structure: structureSettings(),
       outlineTemplate: Prompts.DEFAULT_OUTLINE_ID,
       outline,
       outlineCustomized: false,
@@ -571,6 +573,9 @@ function normalizeProject(source, options = {}) {
         normalized.paper.generation.message = '论文结构将在下次生成时按当前器件、功能和目标字数更新，原有正文已保留';
       }
     }
+    normalized.paper.structure = structureSettings(source.paper?.structure);
+    if (!source.paper?.structure && normalized.paper.outline?.length) normalized.paper.structure.assigned = 'classic';
+    if (duplicate) normalized.paper.structure.assigned = '';
     if (duplicate || imported) normalized.id = makeId('project');
     if (duplicate) normalized.name = `${normalized.name || normalized.title || '项目'} 副本`;
     normalized.paper.materials.targetBodyChars = Math.round(Math.max(3000, Number(normalized.paper.materials.targetBodyChars) || DEFAULT_BODY_CHARS));
@@ -1647,6 +1652,31 @@ function setPaperStep(step, { scroll = false } = {}) {
   }
 }
 
+function showStructureChoice() {
+  const settings = project.paper.structure;
+  const selected = structureFor(project.paper);
+  const tag = settings.mode !== 'auto' ? '手动指定' : settings.assigned ? '已选定' : '自动轮换';
+  $('structure-choice').textContent = [settings.school,tag,selected.name].filter(Boolean).join(' · ');
+  $('structure-focus').textContent = selected.focus;
+  $('structure-school').disabled = $('structure-mode').disabled = project.paper.generation?.status === 'running';
+}
+
+function editStructureChoice() {
+  if (!project || project.paper.generation?.status === 'running') return;
+  const paper = project.paper;
+  const old = structureFor(paper).id;
+  const settings = structureSettings({school:$('structure-school').value,mode:$('structure-mode').value});
+  if (settings.mode === paper.structure.mode && settings.school === paper.structure.school) return;
+  paper.structure = settings;
+  if (paper.outline?.length && old !== structureFor(paper).id) {
+    const previous = paper.artifacts;
+    invalidateOutlinePlan('论文结构已调整');
+    paper.artifacts = previous; // Existing downloads still use the last complete plan.
+  }
+  showStructureChoice();
+  persistProject();
+}
+
 function renderPaper() {
   if (!project) return;
   if (materialUiProjectId !== project.id) {
@@ -1655,6 +1685,10 @@ function renderPaper() {
   }
   const materials = project.paper.materials;
   renderSchemeImportOptions();
+  $('structure-school').value = project.paper.structure.school;
+  $('structure-mode').value = project.paper.structure.mode;
+  $('school-choices').replaceChildren(...unique(projects.map(p => p.paper?.structure?.school)).map(name => new Option(name,name)));
+  showStructureChoice();
   $('paper-title-input').value = project.title || '';
   $('paper-devices').value = materials.devicesText || '';
   $('paper-functions').value = materials.functionsText || '';
@@ -2787,7 +2821,7 @@ function preflightPaperGeneration() {
   if (!result.issues.length) {
     // Validate all deterministic dependencies before spending credits on project
     // understanding or outline planning. Optional attachments are not blockers.
-    const outline = Prompts.buildProjectOutline({ title: project.title, devices: project.paper.factSheet.devices,
+    const outline = Prompts.buildProjectOutline({ title: project.title, structureId:Prompts.structureFor(project.paper).id, materials:project.paper.materials, devices: project.paper.factSheet.devices,
       functions: project.paper.factSheet.functions, targetBodyChars: desiredBodyChars() });
     const artifacts = mergeRequiredArtifacts(outline, []);
     result.warnings.push(...generationArtifactPlanIssues(artifacts, outline).map(message => ({ step: 'generate', message })));
@@ -2817,7 +2851,9 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   const facts = Prompts.factsForWriting(project.paper.factSheet);
   const targetBodyChars = desiredBodyChars();
   const existing = project.paper.outlinePlanning || {};
+  const style = Prompts.structureFor(project.paper);
   const context = { title: project.title, facts, materials: project.paper.materials, modelChanges: project.paper.modelChanges, targetBodyChars };
+  if (style.id !== 'classic') context.structureFocus = style.guide;
   const config = paperApiConfig();
   const stamp = inputStamp({ version: OUTLINE_POLICY_VERSION, context, model: config.reasoningModel || config.chatModel, provider: config.provider });
   if (!force && existing.status === 'ready' && existing.inputStamp === stamp && !outlinePlanIssues({ chapters: project.paper.outline, referenceUsage: existing.referenceUsage }).length) return;
@@ -2836,7 +2872,7 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   let source = effectiveReferenceText(context.materials) ? 'ai-reference' : 'local-default';
   const maxTokens = Math.min(14000, 6000 + parseReferenceOutline(effectiveReferenceText(context.materials)).units.length * 110);
   try {
-    if (source === 'local-default') rawPlan = {summary:'采用默认目录，各章补充本章小结，并按项目内容安排三级标题',chapters:Prompts.buildProjectOutline({title:project.title,...facts,materials:project.paper.materials,targetBodyChars}),referenceUsage:[]};
+    if (source === 'local-default') rawPlan = {summary:style.focus,chapters:Prompts.buildProjectOutline({title:project.title,...facts,materials:project.paper.materials,targetBodyChars,structureId:style.id}),referenceUsage:[]};
     else {
       const raw = await callAi(paperWritingMessages(Prompts.buildOutlinePlanMessages(context)), { reasoning: true, maxTokens, jsonMode: true, signal, requestLabel: '规划论文结构' });
       rawPlan = parseJsonResponse(raw);
@@ -2859,10 +2895,11 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
     throw new Error(`论文目录规划未通过，尚未开始正文写作：${error.message || '请重试'}`);
   }
 
+  plan.chapters[0].structureId = style.id;
   applyPlannedOutline(project.paper, plan.chapters, nowIso());
   project.paper.artifacts = [];
   project.paper.outlineCustomized = false;
-  project.paper.outlinePlanning = { status: 'ready', generatedAt: nowIso(), summary: plan.summary || '已按当前项目完成目录规划', referenceUsage: plan.referenceUsage, lastError: '', source, inputRevision: project.factRevision, inputStamp: stamp, policyVersion: OUTLINE_POLICY_VERSION };
+  project.paper.outlinePlanning = { status: 'ready', structureName:style.name, generatedAt: nowIso(), summary: plan.summary || '已按当前项目完成目录规划', referenceUsage: plan.referenceUsage, lastError: '', source, inputRevision: project.factRevision, inputStamp: stamp, policyVersion: OUTLINE_POLICY_VERSION };
   project.paper.outlineConfirmedAt = nowIso();
   generation.message = '论文目录已规划并核对参考采纳情况，正在匹配对应小节的图表和公式';
   await saveGenerationCheckpoint();
@@ -3758,7 +3795,7 @@ function renderOutlinePreview() {
   if (panel.hidden) return;
   const planning = project.paper.outlinePlanning || {};
   const usage = planning.referenceUsage || [];
-  $('outline-preview-status').textContent = planning.policyVersion === OUTLINE_POLICY_VERSION ? (usage.length ? '含参考目录采纳说明' : planning.source === 'local-default' ? '默认目录' : '按本项目规划') : '已有稿件目录';
+  $('outline-preview-status').textContent = planning.policyVersion === OUTLINE_POLICY_VERSION ? [usage.length ? '学校目录优先' : '',planning.structureName || '按本项目规划'].filter(Boolean).join(' · ') : '已有稿件目录';
   $('outline-preview-content').innerHTML = outline.map(chapter => `<h4>第${escapeHtml(chapter.id)}章 ${escapeHtml(chapter.title)}</h4>${(chapter.sections || []).map(section => `<p class="${/^\d+\.\d+\.\d+\s/.test(section) ? 'outline-h3' : ''}">${escapeHtml(section)}</p>`).join('')}`).join('');
   const references = parseReferenceOutline(effectiveReferenceText(project.paper.materials)).units;
   $('outline-reference-usage').hidden = !usage.length;
@@ -3775,6 +3812,9 @@ function renderGeneration() {
   project.paper.generation = generation;
   generation.percent = generationPhasePercent(generation);
   const statusMap = { idle: '尚未开始', running: '正在生成', paused: '已暂停', failed: '生成中断', completed: '已完成', stale: '资料已更新' };
+  if ($('structure-school')) {
+    $('structure-school').disabled = $('structure-mode').disabled = generation.status === 'running';
+  }
   const reminders = $('generation-reminders');
   const warnings = project.paper.preflight?.inputRevision === project.factRevision ? project.paper.preflight?.warnings || [] : [];
   reminders.hidden = !warnings.length;
@@ -4521,6 +4561,10 @@ async function generatePaper() {
     }
     prepareReferenceRecords();
     await prepareWritingBrief(requestController.signal);
+    if (requestController.signal.aborted) throw requestController.signal.reason;
+    await assignStructure(project.paper);
+    showStructureChoice();
+    await saveGenerationCheckpoint();
     await planOutlineForPaper(requestController.signal, { force: previousStatus === 'completed' });
     const artifactErrors = prepareGenerationArtifacts();
     // Replace provisional checks with findings from the actual outline.
@@ -4766,6 +4810,9 @@ function bindEvents() {
   $('btn-copy-scheme').addEventListener('click', copyScheme);
   $('btn-download-scheme').addEventListener('click', downloadScheme);
 
+  $('structure-mode').append(...structures.map(s=>new Option(s.name,s.id)));
+  $('structure-school').addEventListener('input',editStructureChoice);
+  $('structure-mode').addEventListener('change',editStructureChoice);
   $('paper-materials-form').addEventListener('submit', analyzeHardware);
   $('paper-scheme-source').addEventListener('change', event => { $('btn-import-scheme').disabled = !event.target.value; });
   $('btn-import-scheme').addEventListener('click', importSelectedScheme);
@@ -4777,7 +4824,7 @@ function bindEvents() {
   $('btn-cancel-outline-reference').addEventListener('click',()=>{if(requestTask==='outline-import') requestController?.abort(new DOMException('已取消','AbortError'));});
   $('btn-analyze-scheme-source').addEventListener('click', analyzeImportedScheme);
   $('paper-materials-form').addEventListener('input', event => {
-    if (event.target.type === 'file' || ['code-file-search', 'paper-scheme-source', 'paper-scheme-text'].includes(event.target.id)) return;
+    if (event.target.type === 'file' || ['code-file-search', 'paper-scheme-source', 'paper-scheme-text','structure-mode','structure-school'].includes(event.target.id)) return;
     capturePaperMaterials({ invalidate: true });
     renderMaterialSummary();
     if (event.target.id === 'paper-devices' && project?.paper?.materials?.schematicFiles?.length) renderSchematicFileList();

@@ -104,3 +104,13 @@
 .crop-grid button small{display:block;margin-top:3px;color:#64789a;font-weight:400;font-size:11px}
 
 #model-changes{background:#edf5ff;color:#234589;font-size:14px;line-height:1.7;border:1px solid #d8e4fd;border-radius:12px;padding:12px 16px;margin:12px 0;overflow-wrap:anywhere}
+
+.structure-settings{margin-top:14px;border:1px solid #dce5f4;border-radius:12px;background:#f7faff;padding:0 15px;color:#324978}
+.structure-settings summary{cursor:pointer;padding:12px 0;font-size:14px}
+.structure-settings summary span{margin-left:14px;font-size:13px;color:#355dba;overflow-wrap:anywhere}
+.structure-settings[open]{padding-bottom:14px}
+.structure-settings .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.structure-settings :is(input,select){background:white;min-width:0;width:100%}
+.structure-settings p{margin:10px 0 4px;font-size:13px}
+.structure-settings small{color:#526483;line-height:1.6}
+@media(max-width:620px){.structure-settings .field-grid{grid-template-columns:1fr}.structure-settings summary span{display:block;margin:5px 0 0 16px}}
