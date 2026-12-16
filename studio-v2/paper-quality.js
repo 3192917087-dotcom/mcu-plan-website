@@ -1,3 +1,4 @@
+import { reconcileImageMarkers } from './image-markers.js?v=20261217-1';
 import { hasChapterRole } from './outline-policy.js?v=20261213-2';
 
 export const FIGURE_ARTIFACT_TYPES = new Set([
@@ -332,8 +333,8 @@ export function dedupeImageMarkers(value,artifacts=[]) {
     });
 }
 
-export function synchronizeArtifactPresentation(content = '', artifacts = []) {
-  let text = String(content || '').replace(/\r\n?/g, '\n');
+export function synchronizeArtifactPresentation(content = '', artifacts = [], otherPhotos = []) {
+  let text = reconcileImageMarkers(String(content || '').replace(/\r\n?/g, '\n'), artifacts, otherPhotos);
   (artifacts || []).forEach(artifact => {
     const kind = artifactKind(artifact);
     const number = artifactNumber(artifact, kind);
@@ -342,7 +343,7 @@ export function synchronizeArtifactPresentation(content = '', artifacts = []) {
     text = normalizeReferenceVariants(text, kind, number);
     if (kind === 'figure') {
       const titlePattern = escapeRegExp(title);
-      const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*[^】]*${titlePattern}[^】]*】`);
+      const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*(?:图\\s*\\d+\\s*[-－—.]\\s*\\d+\\s*)?${titlePattern}\\s*】`);
       const sameTitle = artifacts.filter(a=>a.title===title && a.figureNumber).length>1;
       const numbered = new RegExp('【非正文·(?:插图位置|Mermaid(?:图|流程图)?)[：:]\\s*图\\s*'+escapeRegExp(number)+'\\s+'+titlePattern+'\\s*】');
       const header = text.match(numbered)?.[0] || (!sameTitle && text.match(headerPattern)?.[0]);
@@ -350,7 +351,7 @@ export function synchronizeArtifactPresentation(content = '', artifacts = []) {
       const headerType = header.match(/^【非正文·([^：:]+)[：:]/)?.[1] || '插图位置';
       const normalizedHeader = `【非正文·${headerType}：图${number} ${title}】`;
       text = text.replace(header, normalizedHeader);
-      const blockPattern = new RegExp(`${escapeRegExp(normalizedHeader)}[\\s\\S]*?【非正文结束】`);
+      const blockPattern = new RegExp(`${escapeRegExp(normalizedHeader)}(?:(?!【非正文)[\\s\\S])*?【非正文结束】`);
       const block = text.match(blockPattern)?.[0];
       if (!block) return;
       const caption = `图${number} ${title}`;

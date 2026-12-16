@@ -1,3 +1,4 @@
+import { resolvePartNames } from './device-alias.js?v=20261217-1';
 import { validateMappings } from './pin-data.js?v=20260830-1';
 import { filterSignalMappings, isSignalPeripheral } from './hardware-signals.js?v=20261118-2';
 
@@ -30,6 +31,8 @@ export function devicePlanGroups(devices = [], controller = '') {
     const id = `device-controller-${controller}`;
     records.unshift({ id, model: controller, role: '主控', aliases: [controller], sourceFactIds: [id] });
   }
+  const boardIds = unique(records.map(record => record.boardId));
+  if (boardIds.length === 1) records.forEach(record => { record.boardId ||= boardIds[0]; });
   const groups = [];
   const sameScope = (a,b) => (a.boardId||'')===(b.boardId||'') && (a.channel||'')===(b.channel||'');
   const merge = (group, record) => {
@@ -53,7 +56,28 @@ export function devicePlanGroups(devices = [], controller = '') {
       groups.splice(groups.indexOf(matches[0]), 1);
     }
   }
-  return groups;
+  const scopes = new Map();
+  for (const group of groups) {
+    const scope = JSON.stringify([group.boardId || '', group.channel || '']);
+    if (!scopes.has(scope)) scopes.set(scope, []);
+    scopes.get(scope).push(group);
+  }
+  const merged = new Set();
+  for (const scope of scopes.values()) {
+    const labels = resolvePartNames(scope.map(item => item.model));
+    const seen = new Map();
+    scope.forEach((item, index) => {
+      const label = labels[index];
+      if (label.family === null) return;
+      const first = seen.get(label.key);
+      if (first === undefined) { seen.set(label.key, index); return; }
+      const keep = scope[first];
+      merge(keep, item);
+      if (label.specific && !labels[first].specific) keep.model = item.model;
+      merged.add(item);
+    });
+  }
+  return groups.filter(item => !merged.has(item));
 }
 
 export function matchesDevice(mappingName, device) {

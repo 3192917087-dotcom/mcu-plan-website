@@ -2,9 +2,9 @@ import { needsSupplyFigure } from './power-policy.js?v=20261215-1';
 export { factsForWriting };
 import {resolveModels} from './hardware-models.js?v=20261214-1';
 import {extractProgram} from './program-reader.js?v=20261214-1';
-import { devicePlanGroups, matchesDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261215-1';
+import { devicePlanGroups, matchesDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261217-1';
 import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261213-2';
-import { planDeviceSelection } from './selection-policy.js?v=20261214-1';
+import { planDeviceSelection } from './selection-policy.js?v=20261217-1';
 export { planDeviceSelection };
 
 export const CHAPTER_TARGETS = Object.freeze({
@@ -390,7 +390,7 @@ export function buildArtifactPlan({ outline = [], devices = [], functions = [], 
       const name = device.model || device.name;
       const selectionSection = deviceOutlineSection(selectedChapter, device, true);
       artifacts.push(makeArtifact('comparison-table', selectedChapter, name + '选型对比表', '紧跟' + name + '选型分析之后，只比较' + name + '与至少2个常见候选型号。表格不超过5列、' + (selectionPlan.mode === 'brief' ? '5' : '10') + '行，' + selectionPlan.description + '；指标服务于本项目需求，候选型号不能写入实际器件清单或后续电路。', '', { sectionId: selectionSection, sourceFactIds: device.sourceFactIds, reason: '用独立对比表支撑' + name + '的选型结论' }));
-      artifacts.push(makeArtifact('device-image', selectedChapter, `${name}器件图`, `只保留“此处插入${name}器件图”的简短独立提示，不写拍摄、构图、绘制或标注方法。`, '', { sectionId: selectionSection, sourceFactIds: device.sourceFactIds, reason: '帮助读者识别实际选用的重要器件' }));
+      artifacts.push(makeArtifact('device-image', selectedChapter, `${name}器件图`, `只输出一次图表清单指定的插图位置、结束标记和题注。不得另写中文或英文插入说明。`, '', { sectionId: selectionSection, sourceFactIds: device.sourceFactIds, reason: '帮助读者识别实际选用的重要器件' }));
     });
   }
   if (hardware) {
@@ -690,7 +690,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
 2. 遵守章节职责，选型、硬件连接、程序逻辑、测试内容不得跨章重复。同一事实只在最合适的位置详细写一次，其他位置最多用一句承担衔接，不得换词复述。completedChapterDigest中已经出现的参数、原理、步骤、结论和图表不得再次详细展开。不得重复已经写过的二级或三级标题；相邻小节不能使用相同的段落开头、论证顺序或结论句式。若两个小节职责接近，应合并为一个完整论证，不要复制一套内容后换标题。
 3. 标题必须单独成行且不使用Markdown井号。二级标题严格写成“x.x 标题”，三级标题严格写成“x.x.x 标题”。必须完整保留requiredSections给出的标题并按顺序写作；不得自行增加三级标题。三级标题只承担目录已经确认的分类，不按每个器件、功能或测试项目继续细拆，同类内容在同一标题下用自然段组织。
 4. 不插入源代码，不用具体函数名作为主体介绍。
-5. 每个chapterArtifacts项目都必须在对应内容之后出现，不能遗漏。chapterArtifacts中的每张图、每张表和每个公式都已给出唯一编号；图前实质正文中必须恰好出现一次“如图x-x所示”，表前实质正文中必须恰好出现一次“如表x-x所示”，公式前实质正文中必须恰好出现一次“如式（x-x）所示”，均需融入完整分析句，禁止单独成段、漏写、重复引用或自行改号。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”，下一行写“【非正文结束】”，再下一段单独写题注“图x-x 图名”；不得添加拍摄、取景、构图、绘制步骤或冗长标注说明。框架图、软件结构图、程序流程图和通信时序图使用“【非正文·Mermaid图：图x-x 图名】”包住第7条规定的Mermaid代码，在“【非正文结束】”后单独写同号题注。硬件电路小节不重复生成总体结构图，合章时仍按各小节职责和图表清单写作。comparison-table、pin-table和test-table必须直接生成可用的Markdown表格，表题严格写成“表x-x 表名”；每个pin-table只写一个器件，使用“外设信号、主控引脚、连接说明”三列，禁止“信号方向”列。formula必须把公式独占一行并在行末写“（x-x）”，随后解释变量、单位、参数来源和用途。所有非正文提示、题注、表题和公式前后各空一行，绝不能接在正文句末。
+5. 以chapterArtifacts为唯一图表清单，器件型号与功能名、英文与中文别名共用同一图位（例如ESP-01S与WiFi模块）。同一图位只写一组标记与一个中文题注，禁止另写“此处插入”、Insert或Figure等重复提示。每个chapterArtifacts项目都必须在对应内容之后出现，不能遗漏。chapterArtifacts中的每张图、每张表和每个公式都已给出唯一编号；图前实质正文中必须恰好出现一次“如图x-x所示”，表前实质正文中必须恰好出现一次“如表x-x所示”，公式前实质正文中必须恰好出现一次“如式（x-x）所示”，均需融入完整分析句，禁止单独成段、漏写、重复引用或自行改号。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”，下一行写“【非正文结束】”，再下一段单独写题注“图x-x 图名”；不得添加拍摄、取景、构图、绘制步骤或冗长标注说明。框架图、软件结构图、程序流程图和通信时序图使用“【非正文·Mermaid图：图x-x 图名】”包住第7条规定的Mermaid代码，在“【非正文结束】”后单独写同号题注。硬件电路小节不重复生成总体结构图，合章时仍按各小节职责和图表清单写作。comparison-table、pin-table和test-table必须直接生成可用的Markdown表格，表题严格写成“表x-x 表名”；每个pin-table只写一个器件，使用“外设信号、主控引脚、连接说明”三列，禁止“信号方向”列。formula必须把公式独占一行并在行末写“（x-x）”，随后解释变量、单位、参数来源和用途。所有非正文提示、题注、表题和公式前后各空一行，绝不能接在正文句末。
 5.1 任意两项视觉内容之间都必须有至少一个不少于80字的实质正文段落。图与图、图与表、表与图、表与表均不得连续出现；中间段落需要分析前一项内容并自然引出后一项，不能只写“如下图/表所示”等过渡句。不同章节不得复用相同的图位标题、Mermaid代码、表格标题或图表说明；器件图片必须放在对应器件选型小节的正文分析之后，不能集中放在章节末尾或放到其他器件小节。
 6. 系统总体功能框架图只在总体方案章节出现一次，使用硬件组成、数据方向和控制方向说明系统；硬件设计章节只用电路图和分器件引脚表表达硬件，不再生成同义结构图。软件设计章节的系统软件功能模块图只写程序任务划分与调用层级，不逐个罗列硬件器件和型号，不得照搬总体方案章节框架图的主要节点或连接关系。如果两张图只是更换标题而节点与连线基本相同，必须重画软件图。
 7. 框架图、结构图、流程图和时序图固定使用独占一行的“【非正文·Mermaid图：图x-x 图名】”，下一行用三个反引号加mermaid开启代码围栏，末尾关闭代码围栏，再单独写“【非正文结束】”和题注“图x-x 图名”。系统总体功能框架图使用flowchart LR，系统软件功能模块图使用flowchart TD，均控制在9个节点以内。程序流程图必须使用flowchart TD，起点写成A([开始])，终点使用唯一的“([结束])”节点；主程序流程图表达系统调度，核心功能流程图按共享判断链覆盖一组相关功能，驱动的固定读写步骤优先用正文或一张代表性时序图说明，不能同时生成内容相近的驱动流程图和功能逻辑流程图。主干自上而下，分支在1至2步内汇合，主流程6至9个节点、核心功能5至9个节点，最多2个判断节点，判断分支只用“是/否”等短标签。每个节点使用4至12字短句，不画交叉回线、多个结束节点或无出口分支。通信或严格时序图必须使用flowchart LR，让时间从左向右横向推进，包含开始、发起、应答、数据传输、异常或超时处理和唯一结束节点，禁止使用sequenceDiagram或flowchart TD画成纵向时序。所有Mermaid图禁止subgraph、style、classDef、HTML标签、重复节点和无意义堆叠。

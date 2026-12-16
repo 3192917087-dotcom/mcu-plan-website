@@ -1,3 +1,4 @@
+import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261217-1';
 import { applyPowerPolicy } from './power-policy.js?v=20261215-1';
 import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261214-1';
 import { guideWriting, styleWarnings } from './writing-policy.js?v=20261214-1';
@@ -9,14 +10,14 @@ import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261215-1';
+import * as Prompts from './prompts.js?v=20261217-1';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, referenceAdoptionIssues, validateOutlineStructure, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, normalizeReferenceUsage, completePartialIntroduction, effectiveReferenceText, ensurePcbOutline, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261213-2';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
-import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261215-1';
+import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261217-1';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from './scheme-policy.js?v=20261214-2';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261118-1';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261215-1';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261217-1';
 import { allPins, compatiblePins } from './pin-data.js?v=20260830-1';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261213-2';
 import * as Rules from './rules.js?v=20261213-2';
@@ -26,11 +27,11 @@ import {
   mergeFinalQualityIssues,
   synchronizeArtifactPresentation,
   validateArtifactLedger,
-} from './paper-quality.js?v=20261214-1';
+} from './paper-quality.js?v=20261217-1';
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261215-1';
+const APP_VERSION = '20261217-1';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -2259,7 +2260,7 @@ function normalizeBoardProfiles(resultBoards, materials, devices = [], functions
   devices.forEach(device => {
     if (!device.boardId) {
       const match = boards.find(board => board.deviceModels.some(model => model.toLowerCase() === String(device.model || '').toLowerCase()));
-      device.boardId = match?.id || (String(device.model || '').toLowerCase() === String(fallback.controller || '').toLowerCase() ? fallback.id : '');
+      device.boardId = match?.id || (boards.length === 1 ? fallback.id : '') || (String(device.model || '').toLowerCase() === String(fallback.controller || '').toLowerCase() ? fallback.id : '');
     }
     if (device.boardId && !knownIds.has(device.boardId)) device.boardId = fallback.id;
   });
@@ -2396,11 +2397,12 @@ async function analyzeHardware(event) {
       role: sanitizeTechnicalText(String(item.role || item.purpose || '').trim()),
       interfaceType: String(item.interfaceType || item.interface || '').trim(),
       boardId: String(item.boardId || '').trim(),
+      channel: String(item.channel || '').trim(),
     })).filter(item => item.model);
     const userDevices = lines(resolution.devicesText).map(deviceFromLine).filter(item => item.model);
     const devices = [...userDevices];
     aiDevices.forEach(item => {
-      let existing = devices.find(device => device.model.toLowerCase() === item.model.toLowerCase() && (!item.boardId || !device.boardId || device.boardId === item.boardId));
+      let existing = devices.find(device => device.model.toLowerCase() === item.model.toLowerCase() && (device.channel || '') === item.channel && (!item.boardId || !device.boardId || device.boardId === item.boardId));
       if (existing && item.boardId && existing.boardId && existing.boardId !== item.boardId) existing = null;
       if (existing) Object.assign(existing, { role: existing.role || item.role, interfaceType: existing.interfaceType || item.interfaceType, boardId: existing.boardId || item.boardId || '' });
       else devices.push(item);
@@ -2798,11 +2800,12 @@ function preflightPaperGeneration() {
 
 function synchronizeAllArtifactPresentation() {
   const chapters = project.paper.chapters || {};
+  const photos = placedPhotos(activeChapterRecords(project.paper),project.paper.artifacts || []);
   (project.paper.outline || []).forEach(chapter => {
     const saved = chapters[chapter.id];
     if (!saved?.content) return;
     const artifacts = (project.paper.artifacts || []).filter(item => String(item.chapterId) === String(chapter.id));
-    saved.content = synchronizePaperOrganization(synchronizeArtifactPresentation(saved.content, artifacts),chapter,project.paper.outline);
+    saved.content = synchronizePaperOrganization(synchronizeArtifactPresentation(saved.content, artifacts, photos.filter(a => String(a.chapterId) !== String(chapter.id))),chapter,project.paper.outline);
   });
 }
 
@@ -3540,7 +3543,6 @@ function normalizeChapterText(value, chapter) {
     .replace(/(^|\n)(表\s*\d+\s*[-－—.]\s*\d+\s+[^\n|]+)[ \t]*(?=\n\|)/g, '$1$2\n')
     .replace(/【非正文·图[^】]*(?:待插入|插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/【非正文·(?:待插入|此处插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
-    .replace(/(【非正文·插图位置：[^】]+】)(?:(?!【非正文)[\s\S])*?【非正文结束】/g, '$1\n【非正文结束】')
     .replace(/\n{3,}/g, '\n\n');
   if (!hasChapterRole(chapter, 'introduction')) text = text.replace(/\[(\d+)\]/g, '');
   return text.trim();
@@ -4649,12 +4651,18 @@ async function exportPaper(options = {}) {
     prepareReferenceRecords();
     synchronizeReferenceOrder();
     const completed = project.paper.outline.filter(chapter => project.paper.chapters[chapter.id]?.content).length;
-    const chapters = project.paper.outline.map(chapter => {
-      const saved = project.paper.chapters[chapter.id];
-      return { id: chapter.id, title: chapter.title, content: saved?.content || '【当前稿说明：本章尚未生成】' };
+    const {artifacts, redirects} = exportFigurePlan(project.paper.artifacts, project.paper.factSheet.devices);
+    const current = project.paper.outline.map(({id,title}) => ({
+      id, title, content: remapFigureNumbers(project.paper.chapters[id]?.content || '',redirects),
+    }));
+    const photos = placedPhotos(current, artifacts);
+    const chapters = current.map(chapter => {
+      const chapterPlan = artifacts.filter(a => String(a.chapterId) === String(chapter.id));
+      const content = chapter.content ? synchronizeArtifactPresentation(chapter.content, chapterPlan, photos.filter(a => String(a.chapterId) !== String(chapter.id))) : '【当前稿说明：本章尚未生成】';
+      return { id: chapter.id, title: chapter.title, content };
     });
     const complete = completed === project.paper.outline.length && completed>0 && project.paper.generation?.status==='completed' && !project.paper.quality?.issues?.some(i=>i.severity==='blocking') && !project.paper.outline.some(c=>project.paper.chapters[c.id]?.status==='stale');
-    const images = await paperImages(project);
+    const images = await paperImages({...project, paper:{...project.paper, artifacts}});
     const blob = await globalThis.PaperDocx.buildPaperDocx({
       images,wps:true,
       title: project.title,
