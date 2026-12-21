@@ -1,3 +1,6 @@
+import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-2';
+export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-2';
+
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
   ['OneNET', /onenet|中移物联网/i],
@@ -16,7 +19,7 @@ const CLOUD_NAMES = [
 ];
 const CLOUD_USAGE = /云平台|云端|云服务|公有云|云服务器|物联网平台|(?:上传|接入|连接|对接)(?:到|至)?云/;
 const CONTROLLER_MODEL = /STM32[A-Z0-9]*|STC[A-Z0-9]+|AT89[A-Z0-9]+|ESP32(?:[-_][A-Z0-9]+)*|Arduino(?:\s+(?:UNO(?:\s*R3)?|Nano|Mega(?:\s*2560)?))?|ATmega\d+[A-Z0-9]*|RP2040|MSP430[A-Z0-9]+|PIC\d+[A-Z0-9]+/gi;
-const DISPLAY_MODEL = /(?:0\.96\s*寸\s*)?OLED|LCD\s*1602|1\.8\s*寸\s*TFT|数码管/gi;
+const DISPLAY_MODEL = /(?:0\.96\s*(?:英)?寸\s*)?OLED|LCD\s*1602|1\.8\s*(?:英)?寸\s*TFT|数码管/gi;
 const DISPLAY_USAGE = /OLED|LCD|TFT|数码管|(?:显示|触摸|液晶|电子墨水|彩)屏|屏幕|点阵屏/i;
 const DEVELOPMENT_ONLY = /(?:编译|烧录|下载程序|下载固件|生成代码|配置工程|搭建开发环境|程序调试|程序编写)/;
 const APP_NAMES = [
@@ -25,10 +28,10 @@ const APP_NAMES = [
   ['微信小程序', /微信小程序/],
 ];
 const APP_USAGE = /\bAPP\b|App\s*Inventor|Android\s*Studio|微信小程序|手机(?:端|应用|远程|查看|控制|直连|连接|交互)|移动端/i;
-const NETWORK_USAGE = /ESP[ -]?0?1S|ESP8266|HC[ -]?(?:05|06|08|12)\b|NRF24|SIM800|SIM900|SIM7600|EC20|EC200|W5500|ENC28J60|CC2530|SX127\d|SX126\d|Wi[ -]?Fi|无线(?:通信|传输|联网|控制|模块)|蓝牙|LoRa|ZigBee|NB[ -]?IoT|4G|5G|GSM|以太网|通信模块|联网|网络通信|远程(?:查看|控制|监测)|手机(?:端|应用|远程|查看|控制|直连|连接|交互)|移动端/i;
+const NETWORK_USAGE = /ESP[ -]?0?1S|ESP8266|HC[ -]?(?:05|06|08|12)\b|NRF24|SIM800|SIM900|SIM7600|EC20|EC200|W5500|ENC28J60|CC2530|SX127\d|SX126\d|Wi[ -]?Fi|无线(?:通信|传输|联网|控制|模块)|蓝牙|\bBLE\b|LoRa|ZigBee|NB[ -]?IoT|4G|5G|GSM|以太网|通信模块|联网|网络通信|远程(?:查看|控制|监测)|手机(?:端|应用|远程|查看|控制|直连|连接|交互)|移动端/i;
 const COMMUNICATION_MODEL = /ESP[ -]?0?1S|ESP8266|ESP32|HC[ -]?(?:05|06|08|12)\b|NRF24|SIM800|SIM900|SIM7600|EC20|EC200|W5500|ENC28J60|CC2530|SX127\d|SX126\d|蓝牙|Wi[ -]?Fi|LoRa|ZigBee|NB[ -]?IoT|4G|5G|GSM|以太网|通信模块|无线模块/i;
 const TRANSPORTS = [
-  ['bluetooth', /蓝牙|Bluetooth|HC[ -]?0?[568]\b|HM[ -]?10\b|JDY[ -]?\d+|AT[ -]?09\b/i],
+  ['bluetooth', /蓝牙|Bluetooth|\bBLE\b|HC[ -]?0?[568]\b|HM[ -]?10\b|JDY[ -]?\d+|AT[ -]?09\b/i],
   ['wifi', /Wi[ -]?Fi|ESP[ -]?0?1S|ESP8266|无线局域网|设备热点/i],
 ];
 const MODULE_RULES = [
@@ -37,7 +40,7 @@ const MODULE_RULES = [
   { key: 'motorDriver', label: '电机驱动模块', category: '(?:电机|马达|步进电机)驱动(?:芯片|模块)?', defaultModel: 'TB6612', models: /TB6612(?:FNG)?\b|L298N?\b|L293D?\b|ULN2003A?\b|DRV8833\b|L9110S?\b|A4988\b|DRV8825\b/i, usage: /TB6612|L298|L293|ULN2003|DRV8833|L9110|A4988|DRV8825|(?:电机|马达|步进).*驱动|驱动.*(?:电机|马达|步进)/i },
 ];
 
-function compact(value) { return String(value || '').replace(/[\s_（）()·-]/g, '').toLowerCase(); }
+function compact(value) { return String(value || '').replace(/英寸/g,'寸').replace(/[\s_（）()·-]/g, '').toLowerCase(); }
 function distinct(values) { return [...new Set((values || []).map(value => String(value).trim()).filter(Boolean))]; }
 function clauses(text) { return String(text || '').split(/[\n，,。；;]|(?:但是|但|而)(?=(?:使用|采用|用|改用|改为|是))/).map(value => value.trim()).filter(Boolean); }
 function isNegated(clause, index) {
@@ -58,14 +61,15 @@ function modulePolicy(title, requirements) {
         const named = clause.match(new RegExp(`${rule.category}\\s*(?:型号)?\\s*(?:必须|固定)?\\s*(?:使用|采用|选用|用|为|是|改为|换成|指定|[:：])\\s*([A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*)`, 'i'));
         const matches = [...clause.matchAll(new RegExp(rule.models.source, 'gi'))].filter(match => !isNegated(clause, match.index)
           && (isTitle || /(?:使用|采用|指定|选用|改用|改为|换成|用)[^，。；]{0,20}$/.test(clause.slice(0, match.index))
-            || compact(clause) === compact(match[0]) || /^\s*(?:模块)?(?:作为|用作)/.test(clause.slice(match.index + match[0].length))));
+            || compact(clause) === compact(match[0]) || /^(?:蓝牙|语音|电机驱动)/.test(clause.slice(match.index + match[0].length)) || /^\s*(?:模块)?(?:作为|用作)/.test(clause.slice(match.index + match[0].length))));
         if (named && !isNegated(clause, named.index)) specified = [named[1]];
         else if (matches.length) specified = distinct(matches.map(match => match[0]));
       }
     }
     const stepper = rule.key==='motorDriver' && [title,requirements].some(text=>positiveMention(text,/28BYJ[- ]?48|单极性步进/i));
-    const mixed = stepper && /直流(?:减速)?电机/.test(title+requirements);
-    const defaults = stepper ? (mixed ? ['ULN2003','TB6612'] : ['ULN2003']) : [rule.defaultModel];
+    const mixed = stepper && /直流(?:减速|小)?电机/.test(title+requirements);
+    const ble = rule.key==='bluetooth' && positiveMention(title+' '+requirements,/低功耗蓝牙|\bBLE\b/i);
+    const defaults = ble ? ['JDY-23'] : stepper ? (mixed ? ['ULN2003','TB6612'] : ['ULN2003']) : [rule.defaultModel];
     return [rule.key, { models: specified.length ? specified : defaults, explicit: specified.length > 0 }];
   }));
 }
@@ -201,7 +205,7 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
   const configurationIssues = communication.disabled && (appMode !== 'none' || cloudMode !== 'none')
     ? ['“不使用通信”与APP或云平台配置冲突，请选择通信方式，或取消APP和云平台要求'] : [];
   const targetCount = Math.max(3, Math.min(20, Math.trunc(Number(functionCount) || 8)));
-  return {
+  const policy = {
     functionCount: targetCount,
     functionCountMin: Math.max(3, targetCount - 2),
     functionCountMax: Math.min(20, targetCount + 2),
@@ -227,12 +231,15 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
     programmingSoftware: distinct(preferences.programmingSoftware),
     appSoftware, appMode, communicationMode, communicationAllowed, communication, modules, configurationIssues,
   };
+  policy.catalog = buildPartsSelection(title,requirements,policy);
+  return policy;
 }
 
 function modelMatches(actual, expected) {
   const candidate = compact(actual);
   const wanted = compact(expected);
   if (wanted === 'stm32') return candidate.startsWith('stm32');
+  if (wanted === 'esp32s3') return /^esp32s3(?:$|n\d|开发板)/.test(candidate);
   if (wanted === 'esp32') return /^esp32(?:$|s\d|c\d|h\d|p\d|wroom|wrover|dev|开发|最小)/.test(candidate);
   if (wanted === 'oled') return candidate.includes('oled');
   if (/^\d+(?:\.\d+)?寸oled$/.test(wanted)) return candidate.includes('oled') && candidate.includes(wanted.replace('oled', ''));
@@ -340,7 +347,7 @@ function adcRequirements(title,requirements){
 }
 const OUTPUT_PART=/OLED|LCD|显示|数码管|蜂鸣|喇叭|扬声器|继电器|指示灯|LED|按键|按钮|灯板|风扇|水泵|电机|舵机|驱动|电源|无线|蓝牙|ESP[- ]?01S|时钟|存储|稳压/i;
 function partQuantity(model){
-  const amount=model.match(/[×x*]\s*(\d+)|([一二两三四五六七八\d]+)\s*(?:片|块|个|只|套)/i);
+  const amount=model.match(/(?:[×*]|(?<![a-z])x)\s*(\d+)|([一二两三四五六七八\d]+)\s*(?:片|块|个|只|套)/i);
   const n=amount?.[1]||amount?.[2]||'1';
   return Math.max(1,Number(n)||'零一二三四五六七八'.indexOf(n.replace('两','二')));
 }
@@ -425,7 +432,7 @@ export function completeSchemeAdc(result,policy){
 }
 
 // Check the actual bill of materials, not parts that appear only in the model's prose.
-const PART_CODE=/(?<![a-z0-9])(?:APDS[- ]?9960|MAX6675|YL[- ]?69|DHT(?:11|22)|DS18B20|BH1750|SHT3[015]|AHT20|BMP280|BME280|MQ[- ]?\d{1,3}|HC[- ]?SR04|TCRT[- ]?5000|HX711|SG90|MG996R|28BYJ[- ]?48|HC[- ]?0[568]|ESP[- ]?0?1S|ESP8266|ASR[- ]?PRO|JQ8900|(?:MF)?RC522|DS(?:1302|3231)|AT24C\d+|MPU6050|MAX3010[02]|ATGM336H?|NEO[- ]?6M|TB6612(?:FNG)?|ULN2003A?|L298N?|DRV8833|L9110S|ADC[- ]?0832|ADS1115|PCF8591)(?![a-z0-9])/gi;
+const PART_CODE=/(?<![a-z0-9])(?:PAJ[- ]?7620U2|SEN[- ]?0193|GL5528|APDS[- ]?9960|MAX6675|YL[- ]?69|DHT(?:11|22)|DS18B20|BH1750|SHT3[015]|AHT20|BMP280|BME280|MQ[- ]?\d{1,3}|HC[- ]?SR04|TCRT[- ]?5000|HX711|SG90|MG996R|28BYJ[- ]?48|HC[- ]?0[568]|ESP[- ]?0?1S|ESP8266|ASR[- ]?PRO|JQ8900|(?:MF)?RC522|DS(?:1302|3231)|AT24C\d+|MPU6050|MAX3010[02]|ATGM336H?|NEO[- ]?6M|TB6612(?:FNG)?|ULN2003A?|L298N?|DRV8833|L9110S|ADC[- ]?0832|ADS1115|PCF8591)(?![a-z0-9])/gi;
 const partKey=name=>compact(name).replace(/^mfrc/,'rc').replace(/^uln2003a$/,'uln2003')
   .replace(/^tb6612fng$/,'tb6612').replace(/^atgm336h$/,'atgm336').replace(/^esp1s$/,'esp01s');
 const codes=text=>new Set([...text.matchAll(PART_CODE)].map(m=>partKey(m[0])));
@@ -495,14 +502,14 @@ function implementationIssues(devices,functions,policy){
     problems.push('不能把 5V 模拟输出直接送入 3.3V 主控的 ADC，需选兼容电平的模块或先分压适配');
   const simpleParts=[
     [/蜂鸣器|蜂鸣提示/,/蜂鸣|声光报警|报警器|板载提示音/,'蜂鸣器'],
-    [/风扇|风机/,/风扇|风机|直流(?:减速)?电机|马达/,'风扇'],
+    [/风扇|风机/,/风扇|风机|直流(?:减速|小)?电机|马达/,'风扇'],
     [/加湿器|加湿片/,/加湿|雾化/,'加湿器'],
     [/光照(?:条件|强度|阈值|变化|检测|判断)|环境光(?:强|亮度)|光敏电阻/,/光敏|光照|光强|环境光|BH1750|GY[- ]?30|GY[- ]?302|TSL2561|GL55|光电二极管|光电三极管|光感/i,'光照采集模块'],
     [/水泵|抽水泵/,/水泵|微型泵|蠕动泵|抽水机/,'水泵'],
     [/舵机/,/舵机|SG90|MG90|MG996/i,'舵机'],
     [/继电器/,/继电器/,'继电器'],
     [/按键|按钮/,/按键|按钮|键盘|键帽|触摸键|板载键|矩阵键|轻触开关/,'按键'],
-    [/直流(?:减速)?电机/,/直流(?:减速)?电机|马达|风扇|TT电机/,'直流电机'],
+    [/直流(?:减速|小)?电机/,/直流(?:减速|小)?电机|马达|风扇|TT\s*电机/,'直流电机'],
     [/OLED/i,/OLED|SSD1306|SH1106/i,'OLED'],
   ];
   for(const [used,listedPart,label] of simpleParts){
@@ -516,8 +523,8 @@ function implementationIssues(devices,functions,policy){
     problems.push('WiFi 功能缺少通信器件，按实际需求选 ESP-01S 或删除不需要的联网功能');
   if(!/^ESP32(?![-_ ]?(?:S2|P4))/i.test(mcu || '') && positiveMention(features,TRANSPORTS[0][1]) && !TRANSPORTS[0][1].test(models))
     problems.push('蓝牙功能缺少蓝牙器件，核对 HC-05 或明确指定的蓝牙模块');
-  const motor=/直流(?:减速)?电机|直流马达|TT马达|直流有刷/i;
-  const driver=/TB6612|L298|DRV88|L9110|L293|MOS(?:管|FET)|驱动板|驱动模块|驱动芯片|自带驱动|内置驱动|继电器|三极管/i;
+  const motor=/直流(?:减速|小)?电机|直流马达|TT马达|直流有刷/i;
+  const driver=/TB6612|L298|DRV88|L9110|L293|MOS\s*(?:管|FET)|驱动板|驱动模块|驱动芯片|自带驱动|内置驱动|继电器|三极管/i;
   if(/水泵/.test(models) && !driver.test(parts) && !/驱动|开关管|开关模块|控制板|泵控/i.test(parts))
     problems.push('水泵必须有匹配的驱动，低压小泵启停可用继电器或 MOS 驱动模块');
   if(/继电器/.test(models) && !/MOS|TB6612|驱动板|调速模块|PWM风扇|四线风扇|变频/i.test(parts)
@@ -529,8 +536,6 @@ function implementationIssues(devices,functions,policy){
     problems.push('主控引脚仅输出控制信号，明确适配的负载驱动和供电');
   if(/实测转速|测量转速|转速反馈|实际转速|转速闭环|显示当前转速/.test(features) && !/测速|编码器|霍尔|光电开关|光电对管|脉冲反馈|带反馈|FG\b/i.test(parts))
     problems.push('缺少测速反馈，请改为显示档位或 PWM 占空比。确需测转速时列出反馈器件');
-  if(/称重|称量|重量测量|检测重量|实时重量/.test(features) && /HX711/i.test(models) && !/称重传感器|压力传感器|称重片|称重梁|应变片|称重套件|电子秤|荷重传感器|称重传感模块/.test(models))
-    problems.push('HX711 是采集电路，需要配套称重传感器或明确列出包含称重梁的套件');
   return problems;
 }
 
@@ -542,6 +547,7 @@ export function schemeResultIssues(result, policy) {
   const functionText = functions.join('\n');
   const allText = `${deviceText}\n${functionText}`;
   issues.push(...implementationIssues(devices,functions,policy));
+  issues.push(...catalogIssues({devices,functions},policy));
   const conversion=adcPlan(result,policy);
   if(conversion?.digitalOnly){
     issues.push('只有数字量或 DO 开关量输入时不需要外接 ADC');
@@ -592,8 +598,9 @@ export function schemeResultIssues(result, policy) {
     let expected = policy.modules?.[rule.key];
     if (!expected) continue;
     const parts = devices.map(d=>d.model).join(' ');
+    if (rule.key==='bluetooth' && !expected.explicit && /低功耗蓝牙|\bBLE\b/i.test(parts+' '+functionText)) expected={...expected,models:['JDY-23']};
     if (rule.key==='motorDriver' && !expected.explicit && /28BYJ[- ]?48/i.test(parts + ' ' + functionText)) {
-      const mixed = /直流(?:减速)?电机/.test(parts + ' ' + functionText);
+      const mixed = /直流(?:减速|小)?电机/.test(parts + ' ' + functionText);
       expected = {...expected, models:mixed ? ['ULN2003','TB6612'] : ['ULN2003']};
       if (!/ULN2003/i.test(parts)) issues.push('28BYJ-48 步进电机需要配套 ULN2003 驱动板');
     }
@@ -627,7 +634,7 @@ export function schemeResultIssues(result, policy) {
     const otherControllers = devices.filter(device => controllerRole(device) && !modelMatches(device.model, policy.controller));
     if (otherControllers.length) issues.push(`不得另加${otherControllers.map(device => device.model).join('、')}作为主控`);
     const mentioned = [...functionText.matchAll(CONTROLLER_MODEL)].map(match => match[0]);
-    if (mentioned.some(model => !modelMatches(model, policy.controller) && !(/^STM32$/i.test(model) && /^STM32/i.test(policy.controller))
+    if (mentioned.some(model => !modelMatches(model, policy.controller) && !(/^ESP32$/i.test(model) && /^ESP32/i.test(policy.controller)) && !(/^STM32$/i.test(model) && /^STM32/i.test(policy.controller))
       && !devices.some(device => modelMatches(device.model, model) && !/主控|主控制器/.test(device.role || '')))) issues.push('功能中仍使用了与指定主控不一致且未列入器件清单的型号');
   }
   if (policy.display === 'none') {
@@ -665,8 +672,13 @@ export function schemeResultIssues(result, policy) {
   if (policy.appMode === 'none') {
     if (APP_NAMES.some(([, pattern]) => positiveMention(functionText, pattern))) issues.push('未选择APP设计软件，不得自行增加自制APP或小程序的开发工具');
     // A phone opening the device's local web page needs no installed companion app.
-    const appFeatures=functions.filter(line=>!((policy.communication.required.includes('wifi') || /Wi-?Fi|局域网|热点/i.test(line)) &&
-      /浏览器|网页|Web页面/i.test(line) && !/APP|小程序|Android|客户端|移动应用/i.test(line))).join('\n');
+    const appFeatures=functions.filter(line=>{
+      if (/APP|小程序|Android|客户端|移动应用|手机应用/i.test(line)) return true;
+      const web=(policy.communication.required.includes('wifi') || /Wi-?Fi|局域网|热点/i.test(line))
+        && /浏览器|网页|Web\s*页面|(?:局域网|热点|本地|设备端|Wi-?Fi).{0,10}页面/i.test(line);
+      const terminal=/(?:蓝牙|\bBLE\b).{0,8}(?:调试终端|调试助手|串口终端)/i.test(line);
+      return !web && !terminal;
+    }).join('\n');
     if (policy.cloudMode === 'none' && positiveMention(appFeatures, APP_USAGE)) issues.push('未选择APP且附加要求未要求APP，不得自动加入手机APP或小程序功能');
   }
   policy.appSoftware.forEach(name => {

@@ -42,7 +42,7 @@ badLamp.devices.push({model:'ADC0832',role:'外置模数转换'});
     assert.deepEqual(requests[0].resolvedConstraints.communication.required,['bluetooth']);
     assert.ok(requests[1].previousResult);
     const text=await page.locator('#scheme-preview').innerText();
-    for(const model of ['HC-05','Asrpro','TB6612'])assert.ok(text.includes(model),model);
+    for(const model of ['HC-05','Asrpro','TB6612'])assert.ok(text.toUpperCase().includes(model.toUpperCase()),model);
     for(const model of ['ESP-01S','LD3320','L298N'])assert.ok(!text.includes(model),model);
     await page.reload();
     await page.waitForFunction(()=>document.querySelector('#scheme-preview').textContent.includes('TB6612'));

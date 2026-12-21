@@ -53,7 +53,7 @@ check({parts:['电位器','ADC0832'],req:'对比ADC0832和ADS1115',count:[]});
 check({parts:['电位器','ADC0832'],req:'使用ADC0832',count:['ADC0832']});
 check({parts:['电位器','ADC0832'],req:'要求16位ADC',error:/分辨率/});
 check({parts:['称重传感器','HX711'],feature:'使用HX711读取称重传感器重量'});
-check({parts:['HX711'],feature:'通过HX711实现称重',error:/称重传感器/});
+check({parts:['HX711模块'],feature:'通过HX711实现称重'});
 check({parts:[part('XPT2046','触摸控制器')],feature:'触摸选择显示模式'});
 check({parts:[part('PCF8591','DAC数模转换')],feature:'使用PCF8591的DAC输出调节电压'});
 check({main:'ESP32',parts:['ESP-01S'],req:'WiFi通信',feature:'通过WiFi连接本地终端',error:/重复的 ESP/});

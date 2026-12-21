@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from '../scheme-policy.js';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from '../scheme-policy.js';
 import { buildSchemeMessages } from '../prompts.js';
 
 const preferences = { controller: 'STM32F103C8T6', display: '0.96寸OLED', cloudPlatforms: [], programmingSoftware: ['Keil 5', 'STM32CubeMX'], appSoftware: [] };
@@ -135,7 +135,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
   const context = vm.createContext({
     project: { title: '环境监测', scheme: { title: '环境监测', requirements, countMode: mode, functionCount: count, preferences: selected, structured: oldScheme, text: oldScheme ? '原来的方案' : '', status: oldScheme ? 'ready' : 'empty' } },
     requestController: null, requestTask: '', schemeStep: 'input', AbortController, materialImportTasks: new Set(),
-    buildSchemePolicy, schemeResultIssues, completeSchemeAdc, Prompts: { buildSchemeMessages },
+    buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages },
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: () => status,
     async callAi(messages) { duringGeneration?.(context.project); requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },
@@ -213,7 +213,7 @@ const wrongWifiScheme = {...scheme(),devices:[...scheme().devices,{model:'ESP-01
 run = await runGeneration([wrongWifiScheme, bluetoothScheme],{requirements:'手机APP采用蓝牙通信'});
 assert.equal(run.requests.length,2,'a WiFi response to a Bluetooth request must be repaired before saving');
 assert.equal(run.saves.length,1);
-assert.ok(run.context.project.scheme.structured.devices.some(d=>d.model==='HC-05'));
+assert.ok(run.context.project.scheme.structured.devices.some(d=>d.model==='HC-05 蓝牙模块'));
 run = await runGeneration([wrongWifiScheme,bluetoothScheme],{requirements:'需要手机APP',selected:{...preferences,communicationMode:'bluetooth'}});
 assert.equal(run.requests.length,2,'dropdown Bluetooth request repairs an incorrect WiFi result');
 assert.deepEqual(run.requests[0].resolvedConstraints.communication.required,['bluetooth']);
@@ -240,7 +240,7 @@ classic.functions[1]='使用光敏电阻采集环境光照模拟电压，OLED显
 const classicRun=await runGeneration([classic],{selected:{...preferences,controller:'STC89C52RC'}});
 assert.equal(classicRun.requests.length,1);
 assert.equal(classicRun.saves.length,1);
-assert.equal(classicRun.context.project.scheme.structured.devices.filter(d=>d.model==='ADC0832').length,1);
+assert.equal(classicRun.context.project.scheme.structured.devices.filter(d=>d.model==='ADC0832 模数转换模块').length,1);
 
 const overbuilt=scheme();
 overbuilt.devices.push({model:'ADC0832',role:'通用转换器'});

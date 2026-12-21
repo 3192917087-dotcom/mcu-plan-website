@@ -1,7 +1,7 @@
 // Opt-in paid test. No browser storage or project data. Run only with an explicit list of synthetic case IDs.
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import vm from 'node:vm';
-import {buildSchemePolicy,completeSchemeAdc,schemeResultIssues} from '../scheme-policy.js';
+import {buildSchemePolicy,completeSchemeAdc,prepareSchemeParts,schemeResultIssues} from '../scheme-policy.js';
 import {buildSchemeMessages} from '../prompts.js';
 import {buildAiPayload} from '../ai-runtime.js';
 import {AI_SCHEMAS} from '../ai-schemas.js';
@@ -29,6 +29,13 @@ const cases=[
   ['数字51','宿舍温湿度报警器','STC89C52RC','采用 DHT11 读取温湿度，超过设定上限时蜂鸣器提醒，按键调整温湿度阈值。'],
   ['简易','基于STM32的循迹小车','auto','双路红外循迹，小车用两个小型直流减速电机，超声波避障停车。'],
   ['无需联网','基于STM32的简易电压表','STM32F103C8T6','电位器模拟量采集，显示电压和最大值，不要外接ADC，不联网。','none'],
+  ['电子秤','基于51单片机的厨房电子秤','STC89C52RC','按键去皮、重量显示、超重提醒。'],
+  ['蓝牙','基于ESP32的桌面温度监测','ESP32','使用低功耗蓝牙BLE发送当前温湿度，按键设置温度上限，超限报警。','bluetooth'],
+  ['定位','基于STM32的位置记录仪','STM32F103C8T6','北斗定位，经纬度显示，按键保存当前坐标和查询上次记录。'],
+  ['手势备选','基于STM32的手势控制台灯','STM32F103C8T6','手势识别明确使用APDS-9960，挥手改变灯板亮度，按键控制开关。'],
+  ['时钟备选','桌面智能闹钟','STC89C52RC','明确使用DS3231显示时间、按键校时、定时时间到蜂鸣器提醒。'],
+  ['土壤备选','智能盆栽监测系统','STM32F103C8T6','使用电容式土壤湿度传感器SEN0193，显示相对干湿程度，过干时提示。'],
+  ['继电器','手动电磁柜锁演示装置','STM32F103C8T6','使用12V电磁柜锁，3.3V继电器控制，按键申请开锁，短时通电脉冲后自动断电。'],
   ['车灯','自行车智能尾灯','STM32F103C8T6','亮度自动调节，按键控制左右转向灯。'],
 ];
 // Replay locally saved raw responses without reading credentials or reaching the API.
@@ -56,7 +63,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   const attempts=[];
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
-    buildSchemePolicy,schemeResultIssues,completeSchemeAdc,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
+    buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
     nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({}),parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
     async callAi(messages,opts){
