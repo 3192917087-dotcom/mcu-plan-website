@@ -51,7 +51,8 @@ const file=process.env.MCU_TEST_KEY_FILE;
 if(!replay && !file)throw Error('仅在本机指定临时密钥文件路径后可运行');
 const key=replay?'':(await readFile(file,'utf8')).replaceAll('\0','').trim().match(/sk-[A-Za-z0-9_-]{16,}/)?.[0];
 if(!replay && !key)throw Error('本地文件没有可用密钥');
-const dir=new URL('output/scheme-live/',import.meta.url);
+// Keep the previously reviewed samples intact.
+const dir=new URL('output/scheme-live-20261221-3/',import.meta.url);
 await mkdir(dir,{recursive:true});
 let calls=0;
 let fatal=false;

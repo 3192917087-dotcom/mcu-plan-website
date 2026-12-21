@@ -1,5 +1,6 @@
+import { allowDemoPart, prepareDemoParts } from './scheme-demo.js?v=20261221-3';
 // New schemes only. Do not reinterpret imported schematics or saved projects.
-import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-2';
+import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-3';
 
 const parts = new Map(SCHEME_PARTS.map(row => [row.id, row]));
 export const partModel = id => parts.get(id).model;
@@ -81,7 +82,7 @@ const special = [
 const is51 = c => /^(?:STC(?:89|90)|AT89|51单片机)/i.test(c);
 const is3v = c => /^(?:STM32|ESP32|RP20)/i.test(c);
 function matchesSelection(row, policy, text) {
-  if (!eligible(row)) return false;
+  if (!eligible(row) || !allowDemoPart(row.id,policy.demo)) return false;
   if (row.group === '显示屏' || row.group === '数码与点阵') {
     if (policy.display==='数码管' && !/八位|共阴|一位/.test(text)) return row.id==='P035';
     if (policy.display === 'none') return false;
@@ -138,13 +139,16 @@ export function buildPartsSelection(title, requirements, policy) {
     if (/低功耗蓝牙|\bBLE\b/i.test(text))preferred.add('P056');
   }
   if (policy.proximityDemo)preferred.add('P235');
+  if (policy.demo.lightDemo) preferred.add('P136');
+  if (policy.demo.powered && !policy.demo.serialLight) preferred.add('P137');
+  if (policy.demo.lockMode==='physical') { preferred.add('P175'); preferred.add('P189'); }
   for (const [rx,ids] of topics) if(rx.test(text))for(const id of ids.split(' '))preferred.add(id);
   const shortlist = [];
   const allowedAlternatives={};
   // A specific alternate part number in the request can select one candidate
   // from a multi-part cell. Do not promote a shared controller or board chip.
   for (const row of SCHEME_PARTS) {
-    if (!eligible(row) || !row.alternative) continue;
+    if (!eligible(row) || !row.alternative || !allowDemoPart(row.id,policy.demo)) continue;
     for (const alt of row.alternative.split('、')) {
       const selected=requestCodes(alt).some(m=>{
         const code=key(m[0]);
@@ -222,6 +226,10 @@ const commonNames = [
 function findPart(name,role,controller,policy) {
   const k=key(name);
   if (byName.has(k)) return byName.get(k);
+  if (/^(?:低电流|小功率|普通|单颗|小型|直插|5MM)*(?:白色?|红色?|绿色?)?(?:光)?LED(?:指示灯|灯珠|小灯|灯)?(?:串联限流电阻|配限流电阻)?$/.test(k))
+    return parts.get(/红/.test(k)?'P128':/绿/.test(k)?'P129':'P136');
+  if (/^LED(?:灯|指示灯)?(?:红色?|绿色?|白色?)$/.test(k))
+    return parts.get(/红/.test(k)?'P128':/绿/.test(k)?'P129':'P136');
   for (const [id,alt] of Object.entries(policy.catalog.allowedAlternatives)) {
     if (k===key(alt) || requestCodes(alt).some(m=>k===key(m[0]))) return {...parts.get(id),model:alt};
   }
@@ -283,9 +291,10 @@ export function prepareSchemeParts(result,policy) {
     }
   }
   mergeScaleKit(devices,scaleItems);
+  prepareDemoParts(result,policy,partModel);
   const add=(id,role)=>devices.push({model:partModel(id),role});
-  if (seen.has('P137') && !devices.some(d=>/MOS|继电器|LED驱动|灯板驱动/i.test(d.model))) add('P162','控制白光 LED 负载');
-  if (seen.has('P175') && !seen.has('P189')) add('P189','单独为 12 V 柜锁供电');
+  if (seen.has('P137') && !policy.demo.lightDemo && !devices.some(d=>/MOS|继电器|LED驱动|灯板驱动/i.test(d.model))) add('P162','控制白光 LED 负载');
+  if (seen.has('P175') && !policy.demo.stateLock && !seen.has('P189')) add('P189','单独为 12 V 柜锁供电');
   if (seen.has('P177') && seen.has('P143')) {
     const kit=devices.find(d=>d.model===partModel('P177'));
     const motors=devices.filter(d=>d.model.startsWith(partModel('P143')));

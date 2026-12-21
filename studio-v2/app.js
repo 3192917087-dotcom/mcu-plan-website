@@ -11,11 +11,11 @@ import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261221-2';
+import * as Prompts from './prompts.js?v=20261221-3';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261217-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261217-1';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261221-2';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261221-3';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261217-3';
 import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261217-1';
@@ -32,7 +32,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261221-2';
+const APP_VERSION = '20261221-3';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;

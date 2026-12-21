@@ -64,7 +64,7 @@ check({parts:['ASRPRO','LED灯板',part('5V风扇','接受语音控制的负载'
 check({parts:['ASRPRO','DHT11'],req:'温度播报',feature:'蜂鸣器发出提示音完成播报',error:/扬声器/});
 
 for(const title of ['人体红外夜灯','人来灯亮','PIR感应灯','人体感应台灯','人体检测装置','红外感应灯']){
-  check({title,parts:['TCRT5000','LED灯板'],feature:'白卡贴近TCRT5000探头时点亮LED，移开后熄灭'});
+  check({title,parts:['TCRT5000','白色 LED'],feature:'白卡贴近TCRT5000探头时点亮LED，移开后熄灭'});
   check({title,parts:['HC-SR501'],feature:'使用人体感应模块检测到有人后亮灯',error:/TCRT5000/});
 }
 for(const title of ['红外遥控','人体红外测温','红外循迹','超声波测距','红外对射','不要人体感应']){

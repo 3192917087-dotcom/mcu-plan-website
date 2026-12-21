@@ -1,5 +1,6 @@
-import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-2';
-export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-2';
+import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261221-3';
+import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-3';
+export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-3';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -205,11 +206,13 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
   const configurationIssues = communication.disabled && (appMode !== 'none' || cloudMode !== 'none')
     ? ['“不使用通信”与APP或云平台配置冲突，请选择通信方式，或取消APP和云平台要求'] : [];
   const targetCount = Math.max(3, Math.min(20, Math.trunc(Number(functionCount) || 8)));
+  const demo = buildDemoPolicy(title,requirements);
   const policy = {
     functionCount: targetCount,
-    functionCountMin: Math.max(3, targetCount - 2),
+    functionCountMin: demo.pulseLock ? 3 : Math.max(3, targetCount - 2),
     functionCountMax: Math.min(20, targetCount + 2),
     scene: scenePolicy(title),
+    demo,
     adc: adcRequirements(title,requirements),
     proximityDemo: positiveMention(title+'\n'+requirements,PIR_DEMAND),
     requirements: { // only flags, never promote optional or excluded features
@@ -548,6 +551,7 @@ export function schemeResultIssues(result, policy) {
   const allText = `${deviceText}\n${functionText}`;
   issues.push(...implementationIssues(devices,functions,policy));
   issues.push(...catalogIssues({devices,functions},policy));
+  issues.push(...demoIssues({devices,functions},policy));
   const conversion=adcPlan(result,policy);
   if(conversion?.digitalOnly){
     issues.push('只有数字量或 DO 开关量输入时不需要外接 ADC');
