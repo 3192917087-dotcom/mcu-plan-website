@@ -19,6 +19,7 @@ function scheme(count = 8) {
   return { title: '基于STM32的环境监测系统', devices: [
     { model: 'STM32F103C8T6', role: '主控' }, { model: 'DHT11', role: '温湿度传感器' },
     { model: '0.96寸OLED', role: '屏幕' }, { model: '蜂鸣器', role: '报警' },
+    { model: '5V风扇',role:'通风' }, { model: '5V加湿器',role:'加湿' },
     { model: '继电器', role: '风扇与加湿器控制' }, { model: '按键', role: '操作' }, { model: 'EEPROM', role: '参数存储' },
   ], functions: functions.slice(0, count) };
 }
@@ -85,7 +86,7 @@ assert.deepEqual(buildSchemePolicy({ preferences, requirements: '不用OneNET而
 assert.equal(buildSchemePolicy({ preferences, requirements: '不使用云平台；需要接入云平台' }).cloudMode, 'generic');
 assert.equal(buildSchemePolicy({ preferences, requirements: '需要接入云平台；不使用云平台' }).cloudMode, 'none');
 const genericPolicy = buildSchemePolicy({ functionCount: 8, preferences, requirements: '需要接入云平台' });
-assert.deepEqual(schemeResultIssues({ ...scheme(), functions: [...functions.slice(0, 7), '使用ESP-01S将数据上传到云平台，实现手机查看'] }, genericPolicy), []);
+assert.deepEqual(schemeResultIssues({ ...cloudScheme, functions: [...functions.slice(0, 7), '使用ESP-01S将数据上传到云平台，实现手机查看'] }, genericPolicy), []);
 assert.ok(schemeResultIssues(cloudScheme, genericPolicy).some(issue => issue.includes('擅自增加')));
 
 const wrongController = scheme(); wrongController.devices[0] = { model: 'STC89C52RC', role: '主控' };
@@ -110,7 +111,7 @@ assert.ok(schemeResultIssues({ ...scheme(), functions: [functions[0], '使用LCD
 
 const appPolicy = buildSchemePolicy({ functionCount: 8, preferences: { ...preferences, appSoftware: ['MIT App Inventor'] } });
 assert.ok(schemeResultIssues(scheme(), appPolicy).some(issue => issue.includes('App Inventor')));
-assert.deepEqual(schemeResultIssues({ ...scheme(), functions: [...functions.slice(0, 7), '使用MIT App Inventor制作手机端，通过ESP-01S直连实现远程查看'] }, appPolicy), []);
+assert.deepEqual(schemeResultIssues({ ...cloudScheme, functions: [...functions.slice(0, 7), '使用MIT App Inventor制作手机端，通过ESP-01S直连实现远程查看'] }, appPolicy), []);
 assert.ok(schemeResultIssues({ ...scheme(), functions: [...functions.slice(0, 7), '使用Keil实现程序编译与烧录'] }, policy).some(issue => issue.includes('开发过程')));
 
 const messages = buildSchemeMessages({ title: '环境监测', functionCount: 8, preferences, policy, qualityGuard: '需要修正数量', previousResult: scheme(7) });
@@ -127,7 +128,7 @@ assert.ok(messages[0].content.includes('点灯科技 Blinker'));
 const appSource = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const normalizers = appSource.slice(appSource.indexOf('function sanitizeTechnicalText'), appSource.indexOf('function escapeHtml'));
 const generator = appSource.slice(appSource.indexOf('async function generateScheme('), appSource.indexOf('async function copyScheme('));
-async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '' } = {}) {
+async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '', duringGeneration } = {}) {
   const requests = [], saves = [], notifications = [];
   const submit = { disabled: false, setAttribute() {}, removeAttribute() {}, textContent: '' };
   const status = {};
@@ -137,7 +138,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
     buildSchemePolicy, schemeResultIssues, completeSchemeAdc, Prompts: { buildSchemeMessages },
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: () => status,
-    async callAi(messages) { requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },
+    async callAi(messages) { duringGeneration?.(context.project); requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },
     parseAiJson: async raw => JSON.parse(raw),
     schemeText: result => JSON.stringify(result),
     persistProject: async () => saves.push(context.project.scheme.text),
@@ -240,3 +241,39 @@ const classicRun=await runGeneration([classic],{selected:{...preferences,control
 assert.equal(classicRun.requests.length,1);
 assert.equal(classicRun.saves.length,1);
 assert.equal(classicRun.context.project.scheme.structured.devices.filter(d=>d.model==='ADC0832').length,1);
+
+const overbuilt=scheme();
+overbuilt.devices.push({model:'ADC0832',role:'通用转换器'});
+overbuilt.devices[1]={model:'DHT11（温湿度采集）（外设）',role:'外设'};
+run=await runGeneration([overbuilt]);
+assert.equal(run.saves.length,1);
+assert.doesNotMatch(run.saves[0],/ADC0832|外设/);
+assert.equal(run.context.project.scheme.structured.devices[1].role,'温湿度采集');
+const invalid=scheme();
+invalid.devices.push({model:'ADC0832',role:'读取光敏电阻'},{model:'光敏电阻',role:'模拟输出'});
+invalid.functions[0]='主控通过ADC0832读取光敏电阻，采集光照强度';
+const repaired=structuredClone(invalid);
+repaired.devices=repaired.devices.filter(d=>d.model!=='ADC0832');
+repaired.functions[0]='主控通过片内ADC读取光敏电阻，采集光照强度';
+run=await runGeneration([invalid,repaired]);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+assert.doesNotMatch(run.saves[0],/ADC0832/);
+assert.match(run.saves[0],/片内ADC/);
+run=await runGeneration([invalid],{oldScheme:scheme()});
+assert.equal(run.requests.length,3);
+assert.equal(run.saves.length,0);
+assert.equal(run.context.project.scheme.text,'原来的方案');
+run=await runGeneration([scheme()],{oldScheme:scheme(),duringGeneration:p=>{p.scheme.requirements='改用其他屏幕';}});
+assert.equal(run.saves.length,0);
+assert.equal(run.context.project.scheme.text,'原来的方案');
+assert.ok(run.notifications.some(n=>n.message.includes('生成期间')));
+const light=scheme();
+light.devices.push({model:'TCRT5000',role:'近距反射检测'},{model:'LED灯板',role:'照明'});
+light.functions[1]='使用TCRT5000检测有人靠近时点亮灯板，移开后熄灭';
+run=await runGeneration([light],{requirements:'人体红外感应灯'});
+assert.equal(run.saves.length,1);
+assert.match(run.saves[0],/白卡/);
+for(const text of ['使用舵机打开桶盖','按下按键关闭风扇','通过扬声器播报温度','条件恢复时报警复位'])assert.equal(run.context.isValidSchemeFunction(text),true,text);
+for(const text of ['智能管理','提供智能控制功能','使用GPIO实现按键消抖','用Keil烧录程序'])assert.equal(run.context.isValidSchemeFunction(text),false,text);
+console.log('ADC repair, previous results, demo, input changes and action filters passed');

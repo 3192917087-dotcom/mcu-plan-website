@@ -11,11 +11,11 @@ import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261217-3';
+import * as Prompts from './prompts.js?v=20261221-1';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261217-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261217-1';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from './scheme-policy.js?v=20261214-2';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc } from './scheme-policy.js?v=20261221-1';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261217-3';
 import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261217-1';
@@ -32,7 +32,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261217-3';
+const APP_VERSION = '20261221-1';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -119,7 +119,7 @@ function sanitizeTechnicalText(value) {
 
 // 方案中的“功能”必须是可观察、可验证的系统行为。工程配套件和连接条件
 // 可以保留在器件/硬件事实中，但不能占用功能条目，否则会直接污染客户方案。
-const SCHEME_FUNCTION_ACTION_PATTERN = /采集|检测|监测|显示|上传|下发|远程|查看|控制|报警|提醒|记录|存储|查询|设置|调节|识别|计时|切换|保护|测量|执行|联动|采样|告警|交互|管理|开关|启停|调速|调光|定位|追踪|统计|反馈|支持|实现|完成|提供|运行|启动|停止/;
+const SCHEME_FUNCTION_ACTION_PATTERN = /采集|检测|监测|显示|上传|下发|远程|查看|控制|报警|提醒|记录|存储|查询|设置|调节|识别|计时|切换|保护|测量|执行|联动|采样|告警|交互|管理|开关|启停|调速|调光|定位|追踪|统计|反馈|支持|实现|完成|提供|运行|启动|停止|打开|关闭|开启|点亮|熄灭|播报|提示|清零|计数|复位|开合|开盖|关盖|触发|鸣响|转动|读取|回位|投喂|恢复|解锁|上锁/;
 const SCHEME_SUPPORT_PATTERN = /上拉|下拉|电阻|电容|电感|晶振|稳压|供电|电源|共地|复位|下载|烧录|调试|排针|杜邦线|面包板|PCB|焊接/i;
 const SCHEME_SUPPORT_ONLY_START_PATTERN = /^(?:使用|采用|配置|增加|设置|连接|接入|通过|由)?\s*(?:\d+(?:\.\d+)?\s*[kKＫ]?\s*(?:Ω|欧姆)?\s*)?(?:上拉|下拉)?(?:电阻(?!式)|电容(?!式)|电感(?!式)|晶振|稳压(?:模块)?|电源(?:模块)?|复位(?:按键|电路)?|下载(?:接口|器)|烧录(?:器|接口)|调试(?:接口|器)|排针|杜邦线|面包板|PCB|焊接)/i;
 
@@ -138,25 +138,34 @@ function normalizeSchemeModelText(value) {
   return sanitizeTechnicalText(value).trim();
 }
 
-function normalizeSchemeDevice(item) {
+function normalizeSchemeDevice(item, generated=false) {
   const source = typeof item === 'string' ? {model:item} : item || {};
   let model = normalizeSchemeModelText(source.model || source.name || '');
   let role = sanitizeTechnicalText(source.role || source.purpose || '').trim().replace(/^[（(](.*)[）)]$/, '$1');
   if (/^(外设|外围设备|外围器件)$/.test(role)) role = '';
   model = model.replace(/\s*[（(](?:外设|外围设备|外围器件)[）)]\s*$/, '').trim();
   const note = model.match(/^(.+?)\s*[（(]([^（）()]+)[）)]$/);
-  if (note && (!role || role === note[2].trim())) {
-    model = note[1].trim();
-    role = note[2].trim();
+  if (note && (generated===true || !role || role===note[2].trim())) {
+    const tag=note[2].trim();
+    if (/^(?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?$/.test(tag)) return {...source,model,role};
+    model=note[1].trim();
+    if (/^(?:[×x*]?\d+|[一二两三四五六七八])\s*(?:片|块|个|只|套)$/.test(tag)) model+=' '+tag;
+    else if (!role) role=tag;
+    else if (!role.includes(tag) && !tag.includes(role)) {
+      if (/\d|模拟输出|数字输出|AO|DO|常开|常闭/i.test(tag)) model+=' '+tag;
+      else role=tag+'，'+role;
+    } else if(tag.includes(role)) role=tag;
   }
   return {...source,model,role};
 }
 
 function isValidSchemeFunction(value) {
   const text = normalizeSchemeFunctionText(value);
+  if (/实现(?:按键消抖|按键去抖|软件消抖|滑动平均滤波|均值滤波|定时器初始化)/.test(text)) return false;
   if (text.length < 6 || !SCHEME_FUNCTION_ACTION_PATTERN.test(text)) return false;
+  if (/^(?:实现|提供|支持|完成)?(?:各种|多种|各类)?(?:智能|自动化|智能化|便捷|高级|相关|其他|更多)(?:功能|管理|操作|控制|服务)(?:功能)?$/.test(text)) return false;
   // 这些内容本身是设计约束，不论是否带“通信/连接”等词，都不能成为独立功能。
-  if (/(?:上拉|下拉|共地|复位(?:按键|电路)?|下载(?:接口|器)|烧录|调试接口)/i.test(text)) return false;
+  if (/(?:上拉|下拉|共地|复位(?:按键|电路|引脚)|下载(?:接口|器)|烧录|调试接口)/i.test(text)) return false;
   if (SCHEME_SUPPORT_ONLY_START_PATTERN.test(text)) return false;
   if (SCHEME_SUPPORT_PATTERN.test(text) && !SCHEME_FUNCTION_ACTION_PATTERN.test(text)) return false;
   return true;
@@ -174,6 +183,40 @@ function normalizeSchemeFunctions(items) {
     result.push(text);
   });
   return result;
+}
+
+// Only apply these edits to new AI candidates. Never infer links or rewrite imported projects.
+function prepareSchemeDemo({devices,functions}, policy) {
+  const needs=policy.requirements;
+  if (needs.curtain) {
+    const limits=devices.filter(d=>/限位开关|行程开关|微动开关/.test(d.model));
+    if (limits.length===1 && /全开.*全关|全关.*全开|展开.*收回|收回.*展开|两端|双端/.test(limits[0].role)
+      && !/[×x*]\s*\d|[一二两\d]\s*(?:个|只|组|路)|一体|套件/i.test(limits[0].model+' '+limits[0].role)) {
+      limits[0].model+='×2';
+    }
+  }
+  if (needs.alarm && devices.some(d=>/MQ[- ]?\d/i.test(d.model)) && devices.some(d=>/按键|按钮/.test(d.model))
+    && functions.some(t=>/采样值|模拟量|模拟输出|AO口|ADC/i.test(t))) {
+    const adjust=functions.findIndex(t=>/按键|按钮/.test(t) && /阈值/.test(t) && /增减|调节|设置|调[整高低]/.test(t));
+    if (adjust>=0) {
+      // Discard a model's unsafe demo aside. Remaining unsafe instructions
+      // are rejected by schemeResultIssues even when they span several lines.
+      functions.forEach((line,i)=>{
+        if (/MQ[- ]?\d|气敏|烟雾/i.test(line) && !/TCRT|红外/i.test(line)) {
+          line=line.replace(/[，,；;。](?:桌面|现场|答辩|演示时|可用)[^。；;，,]*(?:手指|白卡|手掌).{0,5}(?:靠近|贴近|遮挡)[^。；;]*/g,'');
+        }
+        functions[i]=line.replace(/[，,；;。](?:现场|答辩|桌面)?演示时[^，,；;。]*(?:打火机|烟雾源|明火|可燃气|香烟)[^。；;]*/g,'');
+      });
+      if (!functions.some(t=>/调低|低于当前|跨过|越过当前|小于当前/.test(t))) {
+        functions[adjust]=functions[adjust].replace(/[，。；.]+$/,'')+'。演示时将阈值调低至当前采样值以下触发报警，再调回正常范围观察报警解除。';
+      }
+    }
+  }
+  if (!policy.proximityDemo || functions.some(t=>/手指|手掌|手靠近|挡板|白卡|白纸|卡片|反光片|反射片/.test(t))) return;
+  const index=functions.findIndex(t=>/TCRT[-_ ]?5000/i.test(t) && /靠近|有人|接近|经过/.test(t));
+  if (index>=0 && functions.some(t=>/移开|移走|离开|拿开|移除/.test(t))) {
+    functions[index]=functions[index].replace(/[，。；.]+$/,'')+'。演示时用白卡贴近探头模拟有人经过，移开白卡模拟离开。';
+  }
 }
 
 function schemeFunctionDiagnostics(items) {
@@ -1288,7 +1331,7 @@ function renderSchemePreview() {
     $('btn-download-scheme').disabled = true;
     return;
   }
-  status.textContent = project.scheme.status === 'stale' ? '条件已修改' : '方案已生成';
+  status.textContent = project.scheme.status === 'generating' ? '正在生成新方案' : project.scheme.status === 'stale' ? '旧方案 · 尚未更新' : '方案已生成';
   status.className = `status-badge ${project.scheme.status === 'stale' ? 'is-warning' : 'is-success'}`;
   preview.innerHTML = `<h1>${escapeHtml(structured.title)}</h1><h2>器件</h2><p>${(structured.devices || []).map(item => item.role ? `${escapeHtml(item.model)}&nbsp;&nbsp;（${escapeHtml(item.role)}）` : escapeHtml(item.model)).join('，')}</p><h2>功能</h2><ol>${(structured.functions || []).map(item => `<li>${escapeHtml(typeof item === 'string' ? item : item.name || '')}</li>`).join('')}</ol>`;
   $('btn-copy-scheme').disabled = false;
@@ -1325,6 +1368,12 @@ async function generateScheme(event) {
   requestTask = 'scheme-generation';
   project.scheme.status = 'generating';
   renderSchemePreview();
+  const sourceProject = project;
+  const settingsStamp = () => {
+    const {title, requirements, preferences, countMode, functionCount} = sourceProject.scheme;
+    return JSON.stringify({title, requirements, preferences, countMode, functionCount});
+  };
+  const startedWith = settingsStamp();
   const submit = qs('#scheme-form button[type="submit"]');
   submit.disabled = true;
   submit.setAttribute('aria-busy', 'true');
@@ -1353,9 +1402,13 @@ async function generateScheme(event) {
         qualityGuard: validationIssues.join('；'),
       }), { reasoning: false, maxTokens, jsonMode: true, signal: requestController.signal, requestLabel });
       const result = await parseAiJson(raw, { signal: requestController.signal, requestLabel, maxTokens });
-      const devices = (Array.isArray(result.devices) ? result.devices : []).map(normalizeSchemeDevice).filter(item => item.model);
+      if (project !== sourceProject || settingsStamp() !== startedWith) {
+        throw new Error('生成期间方案条件已更改，已保留原方案，请按当前条件重新生成');
+      }
+      const devices = (Array.isArray(result.devices) ? result.devices : []).map(item=>normalizeSchemeDevice(item,true)).filter(item => item.model);
       const functionCheck = schemeFunctionDiagnostics(result.functions);
-      const candidate = { title: sanitizeTechnicalText(result.title || project.scheme.title), devices, functions: functionCheck.valid };
+      const candidate = { title: sanitizeTechnicalText(project.scheme.title), devices, functions: functionCheck.valid };
+      prepareSchemeDemo(candidate, policy);
       completeSchemeAdc(candidate, policy);
       validationIssues = schemeResultIssues(candidate, policy);
       if (!validationIssues.length) { structured = candidate; break; }
@@ -1371,7 +1424,7 @@ async function generateScheme(event) {
     renderScheme();
     toast('方案已生成', 'success');
   } catch (error) {
-    project.scheme.status = project.scheme.structured ? 'stale' : 'empty';
+    sourceProject.scheme.status = sourceProject.scheme.structured ? 'stale' : 'empty';
     $('scheme-status').textContent = '生成失败';
     $('scheme-status').className = 'status-badge is-danger';
     toast(error.message || '方案生成失败', 'error');

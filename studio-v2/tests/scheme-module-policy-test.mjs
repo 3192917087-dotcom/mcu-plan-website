@@ -4,7 +4,7 @@ import {buildSchemeMessages} from '../prompts.js';
 
 const preferences={controller:'STM32F103C8T6',display:'auto',appSoftware:[],cloudPlatforms:[]};
 function result(module,role,feature) {
-  return {devices:[{model:'STM32F103C8T6',role:'主控'},{model:module,role}],functions:['使用DHT11采集环境温湿度','使用OLED显示环境参数',feature]};
+  return {devices:[{model:'STM32F103C8T6',role:'主控'},{model:module,role},{model:'DHT11',role:'温湿度'},{model:'OLED',role:'显示'},...(/直流电机/.test(feature)?[{model:'直流电机',role:'执行机构'}]:[])],functions:['使用DHT11采集环境温湿度','使用OLED显示环境参数',feature]};
 }
 const policy=(requirements='',title='环境控制系统',extra={})=>buildSchemePolicy({title,requirements,functionCount:3,preferences:{...preferences,...extra}});
 let checks=0;
@@ -87,7 +87,7 @@ const noCommunication=policy('','WiFi环境控制系统',{communicationMode:'non
 assert.equal(noCommunication.communicationAllowed,false);
 assert.ok(schemeResultIssues(wifiTerminal,noCommunication).some(i=>i.includes('额外通信模块')));
 assert.ok(schemeResultIssues(bluetoothTerminal,noCommunication).some(i=>i.includes('额外通信模块')));
-assert.deepEqual(schemeResultIssues({devices:[{model:'STM32F103C8T6',role:'主控'},{model:'OLED',role:'屏幕'}],functions:['使用OLED通过I2C显示环境参数','使用按键切换页面','使用蜂鸣器提示参数超限']},noCommunication),[],'no external communication preserves internal buses');
+assert.deepEqual(schemeResultIssues({devices:[{model:'STM32F103C8T6',role:'主控'},{model:'OLED',role:'屏幕'},{model:'独立按键'},{model:'蜂鸣器'}],functions:['使用OLED通过I2C显示环境参数','使用按键切换页面','使用蜂鸣器提示参数超限']},noCommunication),[],'no external communication preserves internal buses');
 checks++;
 assert.equal(policy('不用蓝牙','',{communicationMode:'none'}).communication.disabled,true);
 assert.equal(policy('需要手机APP','',{communicationMode:'none'}).communicationAllowed,true);
