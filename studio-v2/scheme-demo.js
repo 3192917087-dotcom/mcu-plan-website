@@ -13,11 +13,31 @@ function wants(text,rx) {
     !negative.test(text.slice(0,m.index)) && !/^(?:不接|不要|不用|去掉|取消|改成|改用|换成)/.test(text.slice(m.index+m[0].length)));
 }
 
+// Keep exclusions distinct from an unspecified preference. A later instruction
+// can override the title, but a comparison is never an instruction.
+export function partPreference(text,pattern) {
+  let preference;
+  for (const clause of text.split(/[\n,，。；;]|(?:但|而)(?=是|要|改|用|使|采)/)) {
+    if (/对比|比较|备选|举例|候选|仅供参考|例如|比如/.test(clause)) continue;
+    for (const m of clause.matchAll(new RegExp(pattern.source,'gi'))) {
+      const before=clause.slice(0,m.index).split(/改用|改为|换成|换用/).at(-1).replace(/\s/g,'');
+      const after=clause.slice(m.index+m[0].length);
+      preference=!(negative.test(before) || /(?:禁用|不能用|不能使用|排除|而非|不是)[^，。]{0,10}$/.test(before)
+        || /^\s*(?:管|模块|板|探头|传感器)*\s*(?:不接|不要|不用|去掉|取消|禁用|改用|改为|换用|换成)/.test(after));
+    }
+  }
+  return preference;
+}
+const mosPart=/(?<![a-z])MOS(?:\s*FET)?(?![a-z])|场效应管/i;
+const relayIds=['P159','P160','P161','P371','P372'];
+
 export function buildDemoPolicy(title,requirements) {
   const text=title+'\n'+requirements;
   const has=rx=>wants(text,rx);
   const hasLock=has(lock);
-  const explicitRelay=has(/继电器/);
+  const relayChoice=partPreference(text,/继电器/);
+  const mosChoice=partPreference(text,mosPart);
+  const explicitRelay=relayChoice===true;
   const ledLock=/(?<!O)LED.{0,9}(?:模拟|表示|代替|指示).{0,8}(?:门|锁)|(?:锁|门禁).{0,15}(?:用|通过|仅需)\s*(?:红绿|双色)?LED/i.test(text);
   const noSimulation=/(?:不能|不要|禁止|不允许|不用|拒绝)模拟/.test(text);
   const simulate=!noSimulation && /模拟(?:开锁|上锁|锁|门禁|状态)|模拟.{0,5}锁|仅演示|只演示|(?:继电器|LED).{0,8}(?:代替|替代|模拟)|(?:不接|不用|不要|无需|不装).{0,6}(?:锁|线圈)/i.test(text);
@@ -26,7 +46,7 @@ export function buildDemoPolicy(title,requirements) {
     :real && !simulate?'physical':ledLock?'led':explicitRelay?'relay':'state';
   const stateLock=['state','led','relay'].includes(lockMode);
   const powered=has(powerLight)||has(smartLight);
-  const explicitMos=has(/MOS(?:管|FET)?|开关管|三极管/i);
+  const explicitMos=mosChoice===true || has(/开关管|三极管/);
   const lightDemo=has(light) && !powered && !has(/(?:MOS(?:FET|管)?|灯光驱动板|继电器)[^，,。；;\n]{0,6}(?:灯|(?<!O)LED)|(?:灯|(?<!O)LED)[^，,。；;\n]{0,6}(?:MOS|继电器)/i);
   const otherLoad=has(motorLoad) || has(/(?:排风|换气|通风|喂食|喂养|投食|投喂|窗帘|晾衣|小车|调风|浇花|给水|排水|制冷|控温|温控|控制水位|补液|调速)/);
   const other12=has(/12\s*V.{0,8}(?:风扇|电机|水泵|阀|灯|马达|输入|电源供电)/i);
@@ -41,17 +61,19 @@ export function buildDemoPolicy(title,requirements) {
   const relayOnly=lockMode==='relay' && !has(/(?<!O)LED|指示灯|红灯|绿灯|状态灯|声光/i);
   const rearLight=/自行车.{0,6}(?:车灯|尾灯)|转向灯/.test(text) && !has(/前灯|头灯|照明|白色|白光/);
   return {lightDemo,powered,lockMode,stateLock,ledOnly,relayOnly,pulseLock,rearLight,otherLoad,other12,monitorOnly,viewOnly:networkView&&!networkControl,
-    explicitMos,serialLight:has(smartLight),
-    externalSwitch:has(/MOS(?:管|FET)?|开关管|驱动板|继电器|三极管/i),
+    explicitMos,explicitRelay,noMos:mosChoice===false,noRelay:relayChoice===false,serialLight:has(smartLight),
+    externalSwitch:explicitMos||explicitRelay||has(/驱动板/),
     colorEffects:has(/RGB|三色|混色|彩色|红绿灯|交通灯|交通信号|双色/i)};
 }
 
 export function allowDemoPart(id,demo) {
   if(!demo)return true;
+  if (demo.noMos && ['P162','P200','P213'].includes(id)) return false;
+  if (demo.noRelay && relayIds.includes(id)) return false;
   if (!demo.serialLight && ['P133','P134','P135'].includes(id)) return false;
   if (demo.lockMode==='servo' && id==='P175') return false;
   if (demo.stateLock && !demo.otherLoad && !demo.explicitMos && !demo.powered && id==='P162') return false;
-  if (demo.ledOnly && ['P159','P160','P161','P371','P372'].includes(id)) return false;
+  if (demo.ledOnly && relayIds.includes(id)) return false;
   if (demo.relayOnly && ['P128','P129','P136'].includes(id)) return false;
   if (demo.rearLight && id==='P136') return false;
   if (demo.monitorOnly && ['P164','P165','P166','P167'].includes(id)) return false;
@@ -60,15 +82,17 @@ export function allowDemoPart(id,demo) {
   if (demo.lightDemo && !demo.colorEffects && ['P130','P131','P132'].includes(id)) return false;
   if ((demo.lightDemo||demo.stateLock||demo.monitorOnly) && !demo.otherLoad && !demo.externalSwitch && !demo.powered) {
     if (id==='P162') return false;
-    if ((!demo.stateLock||demo.lockMode==='led') && ['P159','P160','P161','P371','P372'].includes(id)) return false;
+    if ((!demo.stateLock||demo.lockMode==='led') && relayIds.includes(id)) return false;
   }
   return true;
 }
 
-const bareLED = /^(?:红色|绿色|白色)\s*LED(?:\s*[×*x]\s*\d+)?$/i;
+export const partSuffix = /\s*(?:(?:[×*]|(?<![a-z])x|(?<=LED)x)\s*\d+|\d+\s*(?:套|块|片|个|只|颗|枚)|[（(](?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?[）)])$/i;
+const bareLED = model=>/^(?:红色|绿色|白色)\s*LED$/i.test(String(model||'').replace(partSuffix,''));
 const mos = /MOS(?:\s*(?:管|FET))?|灯光驱动板|LED驱动模块/i;
 const lightBoard = /(?:5\s*V\s*)?(?:白光|白色)?\s*(?<!O)LED\s*灯(?:板|条)|5\s*V\s*(?:白色|白光)?\s*LED|灯板|灯带|灯条|灯环|WS2812/i;
 const otherSwitchLoad = /水泵|雾化|风扇|风机|马达|电机|电磁阀|加热|加湿|泵|制冷|排气扇|继电器线圈/;
+const drivesLamp = /MOS(?:\s*FET)?[^，。；,;\n]{0,8}(?:驱动|控制|调节|带动|接通|点亮|调光|给|为)\s*(?:普通|红色|绿色|白色|照明|台|指示)?\s*(?:灯|LED)|(?:灯|(?<!O)LED)[^，。；,;\n]{0,8}(?:通过|由|经|用|接入|接)\s*MOS/i;
 
 export function prepareDemoParts(result,policy,partModel) {
   const {devices,functions=[]}=result;
@@ -78,19 +102,19 @@ export function prepareDemoParts(result,policy,partModel) {
   // hardware was requested and no switching circuit is described.
   const text=[...devices.map(d=>d.model+' '+d.role),...functions].join('\n');
   if(demo.lightDemo && !mos.test(text) && !/继电器.{0,12}(?:灯|(?<!O)LED)|(?:灯板|台灯).{0,12}继电器/i.test(text)) {
-    const lamp=devices.find(d=>d.model===partModel('P137'));
-    if (lamp && !/灯条|灯带|灯环|大功率|WS2812|外接灯板|恒流驱动/.test(text)) {
-      lamp.model=partModel('P136');
+    const lamps=devices.filter(d=>d.model.replace(partSuffix,'')===partModel('P137'));
+    if (lamps.length && !/灯条|灯带|灯环|大功率|WS2812|外接灯板|恒流驱动/.test(text)) {
+      for (const lamp of lamps) lamp.model=lamp.model.replace(partModel('P137'),partModel('P136'));
       const simplify=value=>String(value||'').replace(/(?:5\s*V\s*)?(?:白光|白色)?\s*(?<!O)LED\s*灯板|5\s*V\s*(?:白色|白光)?\s*LED|灯板/gi,'白色 LED');
       for(const device of devices)device.role=simplify(device.role);
       functions.forEach((v,i)=>functions[i]=simplify(v));
     }
   }
   for(const device of devices) {
-    if (demo.stateLock && (bareLED.test(device.model)||/继电器/.test(device.model)) && /开锁|上锁|锁闭|锁定|解锁/.test(device.role)
+    if (demo.stateLock && (bareLED(device.model)||/继电器/.test(device.model)) && /开锁|上锁|锁闭|锁定|解锁/.test(device.role)
         && !/模拟|表示|代表|演示|指示|示意/.test(device.role))
       device.role='模拟'+device.role;
-    if (!bareLED.test(device.model) || /限流|板载|内置驱动|驱动板|MOS|继电器/i.test(device.role||''))continue;
+    if (!bareLED(device.model) || /限流|板载|内置驱动|驱动板|MOS|继电器/i.test(device.role||''))continue;
     if (demo.lightDemo || demo.stateLock || !demo.powered && !demo.externalSwitch) {
       const role=(device.role||'状态指示').replace(/[，。；\s]+$/,'');
       device.role=role+(/GPIO|IO\s*口/i.test(role)?'，串联限流电阻':'，GPIO 控制并串联限流电阻');
@@ -106,13 +130,17 @@ export function demoIssues({devices,functions},policy) {
   const models=devices.map(d=>d.model).join('\n');
   const features=functions.join('\n');
   const all=parts+'\n'+features;
-  const hasLamp=devices.some(d=>bareLED.test(d.model))||/双色\s*LED|三色\s*LED|指示灯|交通灯模块|板载\s*LED/i.test(models);
+  const hasLamp=devices.some(d=>bareLED(d.model))||/双色\s*LED|三色\s*LED|指示灯|交通灯模块|板载\s*LED/i.test(models);
+  if (demo.noMos && (mosPart.test(models)||wants(all,mosPart)))
+    issues.push('已明确不使用 MOS 管，清单、用途和功能均须删除 MOS 管及其驱动描述，保留适配负载的其他驱动');
+  if (demo.noRelay && (/继电器/.test(models)||wants(all,/继电器/)))
+    issues.push('已明确不使用继电器，请移除继电器及其吸合释放描述，按实际需求选择其他输出方式');
   if (demo.lightDemo && lightBoard.test(all))
     issues.push('照明演示清单改用白色 LED，GPIO 串联限流电阻，调光用 PWM。同步去除灯板、灯带和多余驱动描述');
   if (!demo.powered && (!demo.externalSwitch||demo.lightDemo) && (hasLamp||demo.lightDemo)) {
     const dedicated=devices.some(d=>/继电器|MOS|灯光驱动/i.test(d.model) && light.test(d.role||'') && !otherSwitchLoad.test(d.role||''));
-    const oldPath=all.split(/[，。；,;\n]/).some(c=>mos.test(c) && light.test(c) && !otherSwitchLoad.test(c));
-    if (dedicated || oldPath || (mos.test(all) && !otherSwitchLoad.test(parts)))
+    // A motor switch and its status LED can change together without one driving the other.
+    if (dedicated || drivesLamp.test(all) || (mos.test(all) && !otherSwitchLoad.test(parts)))
       issues.push('普通 LED 只用主控 GPIO 和限流电阻，清单、用途和功能去掉灯的独立驱动，保留其他实际负载所需的驱动');
   }
   if (/(?:GPIO|IO口|单片机引脚|主控引脚).{0,8}直接(?:带动|驱动|供电给|接入|接).{0,6}(?:灯板|灯带|大功率|电磁锁|继电器线圈|12\s*V负载)/i.test(all))
@@ -129,14 +157,14 @@ export function demoIssues({devices,functions},policy) {
     if (demo.pulseLock && /再次.{0,5}(?:按下|按键|短按).{0,20}(?:提前|立即|中止|手动上锁)|提前.{0,6}(?:结束开锁|上锁|释放继电器)/.test(features)
         && /(?:计时|开锁|脉冲).{0,12}(?:短按|按键|再次按).{0,18}(?:忽略|不响应|保持吸合|保持当前)/.test(features))
       issues.push('开锁期间的同一个短按不能同时提前结束和保持吸合。只响应首次触发，到时自动复位');
-    if (demo.relayOnly && hasRelay && devices.some(d=>bareLED.test(d.model)&&/开锁|上锁|解锁|锁定|锁闭/.test(d.role)))
+    if (demo.relayOnly && hasRelay && devices.some(d=>bareLED(d.model)&&/开锁|上锁|解锁|锁定|锁闭/.test(d.role)))
       issues.push('直接以继电器吸合和释放表示锁状态，不再重复配置红绿 LED，状态反馈并入动作说明');
     if (demo.lockMode==='relay' && !hasRelay || demo.lockMode==='led' && !hasLamp || (!hasLamp && !hasRelay))
       issues.push(demo.lockMode==='relay'?'请用继电器吸合和释放模拟开锁及复位':'请用红绿 LED 指示开锁和上锁状态');
     if (!/模拟|代表|表示|示意|演示|指示.{0,4}锁|锁.{0,5}指示|锁.{0,8}(?:点亮|亮起|熄灭)|(?:点亮|亮起).{0,8}锁/.test(all)) issues.push('说明哪个输出模拟开锁，以及如何恢复上锁状态');
   }
   if (demo.lockMode==='physical' && !actualLock.test(models))
-    issues.push('用户明确要求接实物锁，保留电磁柜锁及匹配的继电器和电源');
+    issues.push('用户明确要求接实物锁，保留电磁柜锁及匹配的驱动和电源');
   if (demo.monitorOnly && (/水泵|水阀|蠕动泵/.test(models) || wants(features,/水泵|浇水|浇花|灌溉|水阀|滴灌|喷灌/)))
     issues.push('只需监测和提示，去掉未要求的浇水、灌溉或补水控制及其专用器件');
   if (demo.viewOnly && functions.some(remoteActuation))

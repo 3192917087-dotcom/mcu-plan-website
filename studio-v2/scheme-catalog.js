@@ -1,6 +1,6 @@
-import { allowDemoPart, prepareDemoParts } from './scheme-demo.js?v=20261221-3';
+import { allowDemoPart, partPreference, partSuffix, prepareDemoParts } from './scheme-demo.js?v=20261221-4';
 // New schemes only. Do not reinterpret imported schematics or saved projects.
-import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-3';
+import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-4';
 
 const parts = new Map(SCHEME_PARTS.map(row => [row.id, row]));
 export const partModel = id => parts.get(id).model;
@@ -117,6 +117,8 @@ function matchesSelection(row, policy, text) {
 export function buildPartsSelection(title, requirements, policy) {
   const text = title+'\n'+requirements;
   const requested = specifiedCodes(title, requirements);
+  const capacitiveSoil=partPreference(text,/SEN[- ]?0193(?:\s*电容式)?|电容式(?=.{0,5}土壤)|(?<=土壤.{0,6})电容式/i);
+  if (capacitiveSoil===false) requested.delete('SEN0193');
   const preferred = new Set(base);
   const exact = new Set();
   const activeGroups = new Set(groupHints.filter(([rx])=>rx.test(text)).map(([,group])=>group));
@@ -173,7 +175,7 @@ export function buildPartsSelection(title, requirements, policy) {
   const options={};
   for(const rule of special){
     const row=parts.get(rule.id);
-    if(requested.has(rule.other) || (rule.id==='P337' && /电容式.{0,5}土壤|土壤.{0,6}电容式/.test(text) && !/不要电容式|不用电容式/.test(text))){
+    if(requested.has(rule.other) || (rule.id==='P337' && capacitiveSoil)){
       allowedAlternatives[rule.id]=row.alternative;
     }
   }
@@ -277,7 +279,7 @@ export function prepareSchemeParts(result,policy) {
   const scaleItems=[];
   for (const d of devices) {
     const model=String(d.model||'').trim();
-    const suffix=model.match(/\s*(?:(?:[×*]|(?<![A-Za-z])[xX])\s*\d+|\d+\s*(?:套|块|片|个|只)|[（(](?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?[）)])$/)?.[0] || '';
+    const suffix=model.match(partSuffix)?.[0] || '';
     const name=suffix?model.slice(0,-suffix.length):model;
     const row=byName.get(key(model)) || findPart(name,d.role||'',controller,policy);
     if (row && eligible(row)) {
@@ -293,7 +295,13 @@ export function prepareSchemeParts(result,policy) {
   mergeScaleKit(devices,scaleItems);
   prepareDemoParts(result,policy,partModel);
   const add=(id,role)=>devices.push({model:partModel(id),role});
-  if (seen.has('P137') && !policy.demo.lightDemo && !devices.some(d=>/MOS|继电器|LED驱动|灯板驱动/i.test(d.model))) add('P162','控制白光 LED 负载');
+  if (seen.has('P137') && !policy.demo.lightDemo && !devices.some(d=>/MOS|继电器|LED驱动|灯板驱动/i.test(d.model))) {
+    if (policy.demo.explicitRelay && !policy.demo.explicitMos && !policy.demo.otherLoad &&
+      !/调光|调节亮度|PWM/i.test(result.functions.join('\n'))) {
+      add(is51(controller)?'P160':'P159','控制白光 LED 通断');
+    } else if (!policy.demo.noMos) add('P162','控制白光 LED 负载');
+    else issues.push('已排除 MOS 管，请按白光 LED 负载及控制方式列出适配的驱动模块');
+  }
   if (seen.has('P175') && !policy.demo.stateLock && !seen.has('P189')) add('P189','单独为 12 V 柜锁供电');
   if (seen.has('P177') && seen.has('P143')) {
     const kit=devices.find(d=>d.model===partModel('P177'));

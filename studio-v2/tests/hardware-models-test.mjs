@@ -1,9 +1,35 @@
 import assert from 'node:assert/strict';
-import {resolveModels,normalizeHardwareResult} from '../hardware-models.js';
+import {parseDeviceLine,resolveModels,normalizeHardwareResult} from '../hardware-models.js';
+import {SCHEME_PARTS} from '../scheme-parts-data.js';
 import {extractProgram,stripProgramComments} from '../program-reader.js';
 import {guideWriting} from '../writing-policy.js';
 import {briefInput} from '../kimi-workflow.js';
 import {componentFor} from '../paper-media.js';
+
+for(const {model,alternative} of SCHEME_PARTS){
+  for(const name of [model,alternative].filter(Boolean)){
+    assert.deepEqual(parseDeviceLine(name),{model:name,role:''});
+    assert.deepEqual(parseDeviceLine(name+'（水位检测）'),{model:name,role:'水位检测'});
+  }
+}
+const probe='电阻式水位检测板（三针模拟输出）';
+for(const count of [' ×2',' 2块','（两只）',' x 2','（×2）']){
+  for(const line of [probe+count+'（采集水位（AO））；',probe+'（采集水位（AO））'+count+'。']){
+    assert.deepEqual(parseDeviceLine(line),{model:probe+count,role:'采集水位（AO）'});
+  }
+  assert.deepEqual(parseDeviceLine(probe+count),{model:probe+count,role:''});
+}
+assert.deepEqual(parseDeviceLine('小型干簧管浮球开关(立式) (低水位检测),'),{model:'小型干簧管浮球开关(立式)',role:'低水位检测'});
+assert.deepEqual(parseDeviceLine('小型干簧管浮球开关(立式);'),{model:'小型干簧管浮球开关(立式)',role:''});
+assert.deepEqual(parseDeviceLine('红外（左）'),{model:'红外（左）',role:''});
+assert.deepEqual(parseDeviceLine('DHT11（温度检测'),{model:'DHT11（温度检测',role:''});
+const replaceClock=devicesText=>resolveModels({devicesText,schematicText:'DS3231'});
+assert.equal(replaceClock('DS1302（时钟模块）（掉电计时）').devicesText,'DS3231（掉电计时）');
+assert.equal(replaceClock('DS1302（左） ×2（掉电计时、校时）；').devicesText,'DS3231（左） ×2（掉电计时、校时）；');
+assert.equal(replaceClock('DS1302（时钟模块）、DHT11（温度采集）').devicesText,'DS3231（时钟模块）、DHT11（温度采集）');
+const clock='DS1302（时钟模块） ×2（掉电计时）';
+const replaced=replaceClock(clock);
+assert.deepEqual(normalizeHardwareResult({devices:[clock]},replaced).devices,[parseDeviceLine(replaced.devicesText)]);
 
 const inputs={devicesText:'STM32F103C8T6（主控）\nNEO-6M GPS\nDHT11（温湿度）',functionsText:'用NEO-6M获取经纬度',schematicFiles:[{name:'NEO-6M.pdf',text:'ATGM336H-5N31 TXD RXD DHT22'}]};
 const solution=resolveModels(inputs);

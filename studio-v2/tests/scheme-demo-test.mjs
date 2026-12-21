@@ -30,6 +30,25 @@ const mosFan={model:mos,role:'风扇通断驱动'};
 assert.ok(options(mixed).includes(mos));
 assert.equal(problem(mixed,[white,'5 V 风扇',mosFan],['用GPIO控制白色LED，通过MOS管控制风扇']),'');
 assert.match(problem(mixed,[white,'5 V 风扇',{model:mos,role:'照明灯驱动'}]),/独立驱动/);
+const motor=policy('电机控制系统','MOS管控制电机，白色 LED 表示运行状态');
+const motorParts=[partModel('P142'),{model:mos,role:'电机调速'},{model:white,role:'GPIO 控制并串联限流电阻'}];
+for (const line of ['按键启动电机，MOS管导通且LED点亮','电机启动，MOS管导通同时白色 LED 亮起','MOS管驱动电机，LED指示运行','白色 LED 显示 MOS 管导通状态']) {
+  assert.equal(problem(motor,motorParts,[line]),'',line);
+}
+assert.match(problem(motor,motorParts,['按键启动电机，通过 MOS 管控制白色 LED']),/独立驱动/);
+const dual=policy('双门门禁','两个绿色 LED 分别指示两扇门的锁状态');
+for(const suffix of [' 2只',' 2 个','2颗','×2',' x2','x2','（左）','（右）']) {
+  const item=candidate([{model:'绿色 LED'+suffix,role:'开锁状态'}],['按键点亮对应绿色 LED 模拟开锁']);
+  assert.deepEqual(prepareSchemeParts(item,dual),[]);
+  assert.equal(item.devices[0].model,'绿色 LED'+suffix);
+  assert.match(item.devices[0].role,/模拟.*GPIO.*限流电阻/);
+  assert.deepEqual(demoIssues(item,dual),[]);
+}
+const twoLamps=candidate(['LED灯板×2'],['按键打开两块LED灯板']);
+assert.deepEqual(prepareSchemeParts(twoLamps,lamp),[]);
+assert.equal(twoLamps.devices[0].model,white+'×2');
+assert.match(twoLamps.devices[0].role,/限流电阻/);
+assert.deepEqual(demoIssues(twoLamps,lamp),[]);
 assert.equal(policy('OLED温度监测').demo.lightDemo,false);
 assert.ok(!options(policy('自行车智能尾灯')).includes(white));
 const high=policy('调光','必须使用5 V 白光 LED 灯板');
@@ -37,6 +56,19 @@ assert.equal(high.demo.powered,true);
 const actual=candidate([board]);
 assert.deepEqual(prepareSchemeParts(actual,high),[]);
 assert.deepEqual(actual.devices.map(d=>d.model),[board,mos]);
+const noMos=policy('智能台灯','使用 5 V 白光 LED 灯板，不用 MOS 管，用继电器控制');
+assert.doesNotMatch(options(noMos),/MOS/i);
+assert.match(options(noMos),/继电器/);
+assert.match(problem(noMos,[board,mos]),/不使用 MOS/);
+assert.match(problem(noMos,[board,relay],['按键通过 MOSFET 控制灯板']),/不使用 MOS/);
+const noRelay=policy('门禁状态演示','不使用继电器，用 LED 演示锁状态');
+assert.doesNotMatch(options(noRelay),/继电器/);
+assert.match(problem(noRelay,[{model:relay,role:'模拟开锁和上锁'}]),/不使用继电器/);
+assert.match(problem(noRelay,['红色 LED'],['通过继电器模拟开锁']),/不使用继电器/);
+assert.equal(problem(noRelay,['红色 LED'],['红灯模拟上锁，不使用继电器']),'');
+assert.equal(policy('继电器控制台灯','不用继电器，改用白色 LED').demo.noRelay,true);
+assert.equal(policy('台灯','继电器改用 MOS 管').demo.noRelay,true);
+assert.equal(policy('门禁状态演示','不用继电器，改用继电器模拟开锁').demo.lockMode,'relay');
 assert.match(problem(high,[board],['GPIO直接驱动灯板']),/不能直接供电/);
 assert.match(options(policy('彩色灯带','使用 WS2812B 灯带')),/WS2812B/);
 assert.ok(!problem(policy('水泵控制'),[relay,'5 V 直流水泵'],['继电器控制水泵，红色LED表示启动']));

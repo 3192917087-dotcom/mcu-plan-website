@@ -1,9 +1,9 @@
 import { structureSettings, structureFor, assignStructure } from './paper-structures.js?v=20261217-3';
 import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261217-1';
 import { applyPowerPolicy } from './power-policy.js?v=20261215-1';
-import { resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261214-1';
-import { guideWriting, styleWarnings } from './writing-policy.js?v=20261214-1';
-import { mountIntake, showCircuitPreviews } from './intake.js?v=20261214-2';
+import { parseDeviceLine, resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261221-4';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261221-4';
+import { mountIntake, showCircuitPreviews } from './intake.js?v=20261221-4';
 import {shouldReadProgram, templateMode} from './program-reader.js?v=20261214-1';
 import {paperImages,readCircuitPage} from './paper-media.js?v=20261214-2';
 import {citationKey,readCnkiPaste,citationOutsideReview} from './reference-reader.js?v=20261213-2';
@@ -11,14 +11,14 @@ import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
 import * as Store from './storage.js?v=20261118-1';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices } from './hardware-signals.js?v=20261118-2';
-import * as Prompts from './prompts.js?v=20261221-3';
+import * as Prompts from './prompts.js?v=20261221-4';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261217-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261213-2';
 import { devicePlanGroups, matchesDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261217-1';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261221-3';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261221-4';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261213-2';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261217-3';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261217-1';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261221-4';
 import { allPins, compatiblePins } from './pin-data.js?v=20260830-1';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261213-2';
 import * as Rules from './rules.js?v=20261217-3';
@@ -32,7 +32,7 @@ import {
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261221-3';
+const APP_VERSION = '20261221-4';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -144,18 +144,19 @@ function normalizeSchemeDevice(item, generated=false) {
   let role = sanitizeTechnicalText(source.role || source.purpose || '').trim().replace(/^[（(](.*)[）)]$/, '$1');
   if (/^(外设|外围设备|外围器件)$/.test(role)) role = '';
   model = model.replace(/\s*[（(](?:外设|外围设备|外围器件)[）)]\s*$/, '').trim();
-  const note = model.match(/^(.+?)\s*[（(]([^（）()]+)[）)]$/);
-  if (note && (generated===true || !role || role===note[2].trim())) {
-    const tag=note[2].trim();
-    if (/^(?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?$/.test(tag)) return {...source,model,role};
-    model=note[1].trim();
-    if (/^(?:[×x*]?\d+|[一二两三四五六七八])\s*(?:片|块|个|只|套)$/.test(tag)) model+=' '+tag;
-    else if (!role) role=tag;
+  const parsed = parseDeviceLine(model);
+  const tag = parsed.role;
+  if (generated!==true && (!tag || (role && role!==tag))) return {...source,model,role};
+  model=parsed.model;
+  if (tag) {
+    if (!role) role=tag;
     else if (!role.includes(tag) && !tag.includes(role)) {
       if (/\d|模拟输出|数字输出|AO|DO|常开|常闭/i.test(tag)) model+=' '+tag;
       else role=tag+'，'+role;
     } else if(tag.includes(role)) role=tag;
   }
+  // The catalog matches quantities outside parentheses. Keep saved names verbatim.
+  if (generated===true) model=model.replace(/\s*[（(]\s*([×x*]\s*\d+|\d+\s*[片块个只套颗枚])\s*[）)]$/i, ' $1');
   return {...source,model,role};
 }
 
@@ -2254,11 +2255,9 @@ function removeSchematicFile(name) {
 }
 
 function deviceFromLine(value, index = 0) {
-  const text = sanitizeTechnicalText(value).trim();
   return {
     id: `device-user-${index + 1}`,
-    model: text.replace(/[（(].*$/, '').trim(),
-    role: text.match(/[（(]([^）)]+)[）)]/)?.[1] || '',
+    ...parseDeviceLine(sanitizeTechnicalText(value)),
     interfaceType: '',
   };
 }

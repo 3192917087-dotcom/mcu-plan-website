@@ -7,15 +7,35 @@ import {synchronizeArtifactPresentation} from '../paper-quality.js';
 import {controllerScore} from '../controller-region.js';
 import {packGroup} from '../photo-pack.js';
 import {buildSchemePolicy,schemeResultIssues} from '../scheme-policy.js';
+import {parseDeviceLine} from '../hardware-models.js';
 
 const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
-const normalize=vm.runInNewContext(app.slice(app.indexOf('function sanitizeTechnicalText'),app.indexOf('function isValidSchemeFunction'))+'\nnormalizeSchemeDevice');
+const normalize=vm.runInNewContext(app.slice(app.indexOf('function sanitizeTechnicalText'),app.indexOf('function isValidSchemeFunction'))+'\nnormalizeSchemeDevice',{parseDeviceLine});
 for(const input of ['DHT11（温湿度）（外设）',{model:'DHT11（温湿度）',role:'外设'},{model:'DHT11（温湿度）',role:'温湿度'}]){
   const {model,role}=normalize(input);
   assert.equal(model,'DHT11');
   assert.equal(role,'温湿度');
 }
 assert.equal(normalize({model:'红外（左）',role:'入口计数'}).model,'红外（左）');
+assert.equal(normalize('DHT11（2个）',true).model,'DHT11 2个');
+assert.equal(normalize('小型干簧管浮球开关（立式）（×2）（低水位检测）；',true).model,'小型干簧管浮球开关（立式） ×2');
+const deviceFromLine=vm.runInNewContext(app.slice(app.indexOf('function sanitizeTechnicalText'),app.indexOf('// 方案中的'))+
+  app.slice(app.indexOf('function deviceFromLine'),app.indexOf('function mappingKey'))+'\ndeviceFromLine',{parseDeviceLine});
+for(const [model,role] of [
+  ['电阻式水位检测板（三针模拟输出）','模拟量水位检测'],
+  ['小型干簧管浮球开关（立式）','低水位检测'],
+  ['小型干簧管浮球开关（立式）','立式，低水位检测'],
+  ['小型干簧管浮球开关（立式）',''],
+  ['电阻式水位检测板（三针模拟输出） ×2','采集水位（AO）'],
+]){
+  const generated=normalize({model,role},true);
+  const saved=normalize(generated);
+  assert.equal(saved.model,model);
+  assert.equal(saved.role,role);
+  const device=deviceFromLine(saved.model+(saved.role?'（'+saved.role+'）':''));
+  assert.equal(device.model,model);
+  assert.equal(device.role,role);
+}
 const main='主控最小系统电路图',one={label:'主控'},double=[main,main];
 assert.equal(pairCircuits(double,[one]).chosen.size,1);
 assert.equal(pairCircuits([main],[one,one]).chosen.size,0);

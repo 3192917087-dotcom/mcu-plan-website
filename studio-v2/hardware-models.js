@@ -1,3 +1,35 @@
+import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-4';
+
+// A catalog name may already end in parentheses. Use exact names only here,
+// never the scheme generator's substitutions for existing project materials.
+const nameKey = value => value.normalize('NFKC').replace(/\s/g, '').toUpperCase();
+const qualifiedNames = new Set(SCHEME_PARTS.flatMap(p => [p.model, p.alternative])
+  .filter(name => /[）)]$/.test(name)).map(nameKey));
+const punctuation = /[，,、。.;；]+\s*$/;
+const countToken = /(?:(?:[×*]|(?<![a-z])x|(?<=LED)x)\s*\d+\s*[片块个只套组台颗枚]?|(?:\d+|[一二两三四五六七八九十]+)\s*[片块个只套组台颗枚])/.source;
+const quantity = new RegExp(String.raw`\s*(?:[（(]\s*${countToken}\s*[）)]|${countToken})$`, 'i');
+const instance = /\s*[（(](?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?[）)]$/;
+const baseModel = name => name.replace(quantity, '').replace(instance, '');
+
+export function parseDeviceLine(value) {
+  const text = String(value || '').trim().replace(punctuation, '').trim();
+  const count = text.match(quantity)?.[0] || '';
+  const name = text.slice(0, text.length - count.length).trimEnd();
+  const bare = {model:text, role:''};
+  if (!/[）)]$/.test(name) || qualifiedNames.has(nameKey(name)) || instance.test(name)) return bare;
+  // Only the final balanced group is a role. It can itself contain e.g. "采集水位（AO）".
+  let depth = 0;
+  for (let i = name.length - 1; i >= 0; i--) {
+    if (/[）)]/.test(name[i])) depth++;
+    else if (/[（(]/.test(name[i]) && --depth === 0) {
+      const model = name.slice(0, i).trimEnd();
+      const role = name.slice(i + 1, -1).trim();
+      return model && role ? {model:model + count, role} : bare;
+    }
+  }
+  return bare;
+}
+
 // Explicit model markings are stronger evidence than the name of a proposed part.
 // These groups describe functions, not pin compatibility. Never infer a new pinout here.
 const groups = [
@@ -81,22 +113,26 @@ export function resolveModels(materials={}, suggestions=[]) {
   function modelName(name) {
     const updated=replace(name);
     if(!changes.length || typeof updated!=='string' || !updated)return updated;
+    const base=baseModel(updated);
+    const suffix=updated.slice(base.length);
     const gps=changes.find(c=>c.kind==='定位');
-    if(gps && /^(?:GPS|GNSS|北斗|卫星)\s*(?:定位)?(?:接收)?(?:模块|模组)?$/i.test(updated.trim()))return gps.to;
+    if(gps && /^(?:GPS|GNSS|北斗|卫星)\s*(?:定位)?(?:接收)?(?:模块|模组)?$/i.test(base.trim()))return gps.to+suffix;
     const ids=scan(updated);
     for(const change of extra)if(terms(updated).includes(change.to))ids.push({model:change.to});
     if(ids.length!==1)return updated;
     const choice=changes.find(c=>key(c.to)===key(ids[0].model));
-    return choice ? choice.to : updated;
+    return choice ? choice.to+suffix : updated;
   }
   const deviceLines=String(input).split('\n').map(line=>{
     const updated=replace(line);
-    if(/[、，,;；+]/.test(line))return updated;
-    const originalModel=line.split(/[（(]/)[0].trim();
-    const resolved=modelName(originalModel);
-    if(!originalModel || !changes.some(c=>c.to===resolved))return updated;
-    const role=updated.match(/[（(]([^）)]+)[）)]/)?.[1] || changes.find(c=>c.to===resolved).kind;
-    return resolved+'（'+role+'）';
+    if(updated===line)return line;
+    const {model,role}=parseDeviceLine(line);
+    if(/[、，,;；+]/.test(model))return updated;
+    const base=baseModel(model);
+    const resolved=modelName(base);
+    const change=changes.find(c=>c.to===resolved);
+    if(!change)return updated;
+    return resolved+model.slice(base.length)+'（'+(replace(role)||change.kind)+'）'+(line.match(punctuation)?.[0]||'');
   });
   return {changes,uncertain,replace,modelName,devicesText:deviceLines.join('\n'),functionsText:replace(materials.functionsText||'')};
 }
@@ -109,7 +145,10 @@ export function normalizeHardwareResult(result, resolution) {
   const texts=list=>map(list,replace);
   return {...result,
     controller:modelName(result.controller),
-    devices:map(result.devices,d=>typeof d==='string'?{model:modelName(d)}:{...d,model:modelName(d.model||d.name),role:replace(d.role||d.purpose)}),
+    devices:map(result.devices,item=>{
+      const d=typeof item==='string'?parseDeviceLine(item):item;
+      return {...d,model:modelName(d.model||d.name),role:replace(d.role||d.purpose)};
+    }),
     functions:map(result.functions,f=>typeof f==='string'?replace(f):{...f,name:replace(f.name||f.description),deviceModels:names(f.deviceModels)}),
     boards:map(result.boards,b=>({...b,controller:modelName(b.controller),deviceModels:names(b.deviceModels),
       functionNames:texts(b.functionNames),communication:texts(b.communication),notes:replace(b.notes)})),

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from '../scheme-policy.js';
 import { buildSchemeMessages } from '../prompts.js';
+import { parseDeviceLine } from '../hardware-models.js';
 
 const preferences = { controller: 'STM32F103C8T6', display: '0.96寸OLED', cloudPlatforms: [], programmingSoftware: ['Keil 5', 'STM32CubeMX'], appSoftware: [] };
 const functions = [
@@ -135,7 +136,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
   const context = vm.createContext({
     project: { title: '环境监测', scheme: { title: '环境监测', requirements, countMode: mode, functionCount: count, preferences: selected, structured: oldScheme, text: oldScheme ? '原来的方案' : '', status: oldScheme ? 'ready' : 'empty' } },
     requestController: null, requestTask: '', schemeStep: 'input', AbortController, materialImportTasks: new Set(),
-    buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages },
+    parseDeviceLine, buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages },
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: () => status,
     async callAi(messages) { duringGeneration?.(context.project); requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },

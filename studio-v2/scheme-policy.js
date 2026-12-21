@@ -1,6 +1,6 @@
-import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261221-3';
-import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-3';
-export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-3';
+import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261221-4';
+import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-4';
+export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-4';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -221,6 +221,8 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
       feeding: /喂食|投喂|投食|喂养/.test(title),
       watering: /浇水|灌溉|浇花/.test(title+requirements) && !/光照.{0,8}(?:联动|浇水条件)|光照充足|强光|弱光/.test(requirements),
       fillTank: /水箱|水位/.test(title) && positiveMention(requirements+' '+title,/补水|进水/),
+      manualPump: /水箱|水位|水泵|补水|浇水|灌溉/.test(title+' '+requirements) &&
+        positiveMention(title+'\n'+requirements,/(?:手动|按键|按钮).{0,8}(?:启停|开关|开启和关闭|启动和停止|控制)(?:水泵|泵|补水)|(?:水泵|补水).{0,4}手动(?:启停|开关|控制)/),
       parking: /停车|车位|道闸/.test(title),
       curtain: /窗帘|晾衣/.test(title),
       medication: /药盒|服药/.test(title),
@@ -440,6 +442,60 @@ const partKey=name=>compact(name).replace(/^mfrc/,'rc').replace(/^uln2003a$/,'ul
   .replace(/^tb6612fng$/,'tb6612').replace(/^atgm336h$/,'atgm336').replace(/^esp1s$/,'esp01s');
 const codes=text=>new Set([...text.matchAll(PART_CODE)].map(m=>partKey(m[0])));
 const vagueParts=/^(?:智能|通用|高精度|数字|模拟)?(?:传感器|检测模块|采集模块|温湿度传感器|温度传感器|超声波模块|红外模块|显示模块|显示屏|无线模块|通信模块|定位模块|驱动模块|电机驱动模块|控制模块|主控|单片机|STM32|微控制器|开发板|语音模块)$/i;
+// Look for an operator action. A high-water cutoff alone is not a manual off switch.
+function manualPumpStop(features){
+  const toggle=/(?:短按|长按|点按|按下|点击|单击|每按一次|一键)(?:控制|切换|实现|手动|水泵|补水|启停键|按键|按钮|手动键|模式键){0,4}(?:启停|开关)|(?:按键|按钮|手动键|启停键)(?:控制|切换)(?:水泵|补水)(?:启停|开关)/;
+  const off=/(?:手动|按键|按下|按动|再按|复按|短按|长按|点按|按钮|停止键|关泵键|关闭键|停泵键|开关键|手动键|启停键|点击|切换键)(?:(?!上限|高水位|锁定|禁止|超时|自动停|保护).){0,14}(?:关泵|停泵|关闭水泵|停止水泵|水泵(?:停止|关闭)|停止补水|停止浇水|断开继电器|启停切换|切换.{0,3}启停|启动与停止|开启和关闭)/;
+  return positiveMention(features,toggle) || positiveMention(features,off);
+}
+
+function buttonIssues(models, features){
+  const problems=[];
+  const adjust=/(减|加)(?:号)?键(?:可|将|使|把|后|来|每次|用于|温度|报警|上限|下限|阈值|设定值|短按|长按|\s){0,7}(调高|提高|上调|调大|增加|调低|降低|下调|调小|减少)/g;
+  const reversed=step=>[...step.matchAll(adjust)].some(match=>{
+    const [,key,action]=match;
+    const increase=/调高|提高|上调|调大|增加/.test(action);
+    return !isNegated(step,match.index) && (key==='减' ? increase : !increase);
+  });
+  if(clauses(features).some(reversed))
+    problems.push('调节方向写反了。加键调高数值，减键调低数值，设置与报警消音使用不同模式或长短按区分');
+  const buttons=models.split('\n').filter(m=>/按键|按钮|键盘|触摸键|轻触开关/.test(m));
+  const singleLine=buttons.length===1 && buttons[0].match(/^(?:独立)?(?:按键|按钮)(?:\s*[×x*]\s*(\d+))?$/i);
+  if(singleLine && !/复用|共用|兼作|兼做|兼任|同一(?:个)?键|一键多用|虚拟按键|触摸屏|板载按键|手机按键|遥控器/.test(features)){
+    const names=new Set(features.match(/(?:设置|模式|启停|加|减|复位|消音|确认)键/g));
+    if(names.size>Number(singleLine[1] || 1))problems.push('按键数量和功能不一致。功能中出现'+[...names].join('、')+'。清单请写“按键 ×'+names.size+'”，若有复用则统一键名并说明复用关系');
+  }
+  return problems;
+}
+
+function gateSequenceIssues(functions,models){
+  const problems=[];
+  if(functions.some(line=>/(?:检测到?|确认)车辆(?:完全|完整|已经)通过[，,后时].{0,18}(?:抬杆|升杆|开闸)/.test(line)
+    && !/(?:保持|维持|已|禁止|不再|不|再次|重新|允许下一辆|不允许)(?:抬杆|升杆|开闸)/.test(line)))
+    problems.push('道闸应在检测车辆到达时抬杆，不能等车辆完全通过后才抬杆。车辆完全通过且无遮挡后计数落杆');
+  const pairOnly=models.split('\n').filter(model=>/对射|车辆检测/.test(model));
+  if(pairOnly.length===1 && /[×*x]\s*2$/i.test(pairOnly[0]) &&
+    functions.some(line=>/入口/.test(line)) && functions.some(line=>/出口/.test(line)) &&
+    functions.some(line=>/两组(?:探头|红外|传感器)?均无遮挡.{0,12}(?:落杆|计数|余位|车位)/.test(line) && !/复位|清零/.test(line)))
+    problems.push('进出各一组探头时独立判断，只等本通道车辆通过且本探头无遮挡就计数落杆，不等待另一通道');
+  for(const side of ['入口','出口']){
+    // Two independent lanes with one detector each are not a two-stage detector.
+    const lane=functions.filter(line=>line.includes(side) && !line.includes(side==='入口'?'出口':'入口'));
+    const cycles=functions.filter(line=>line.match(/入口|出口/)?.[0]===side &&
+      /到达|驶入|靠近/.test(line) && /抬杆|升杆|开闸/.test(line) &&
+      /完全通过|完整通过/.test(line) && /落杆|落回|降杆|关闸/.test(line));
+    if(cycles.length>1 && !/手动|自动模式|异常|故障|超时|特许/.test(cycles.join('\n')))
+      problems.push(side+'从检测到落杆的完整流程写了多次，请合并为一条，保留独有条件和计数规则，不要凑条数');
+    if(!lane.some(line=>/第二组|第2组|后置探头/.test(line)))continue;
+    if(lane.some(line=>/(?:第一组|第1组|前置探头)(?:(?!第二组|第2组|后置探头|完全通过|完整通过|全部通过|两组|均已).){0,110}(?:离开|移开|解除遮挡|恢复通光|无遮挡).{0,8}(?<!不)(?:落杆|落下|落回|降杆|关闸)/.test(line)))
+      problems.push(side+'第一组仅检测到达，必须等车辆通过第二组且两组均无遮挡后再计数一次并落杆');
+  }
+  if(functions.some(line=>/(?:按键|复位键|短按|长按).{0,24}(?:落回|落杆|降杆|关闸).{0,16}(?:复位|清零|重置)/.test(line)
+    && !/无遮挡|无车|没有车辆|无障碍|通道空|禁止落杆|取消落杆|保持抬杆|拒绝复位/.test(line)))
+    problems.push('只允许在通道无车、探头无遮挡时复位道闸，车辆通行中禁止强制落杆');
+  return problems;
+}
+
 function implementationIssues(devices,functions,policy){
   const problems=[];
   const models=devices.map(d=>d.model || '').join('\n');
@@ -471,6 +527,10 @@ function implementationIssues(devices,functions,policy){
   if(needs.fillTank && /水泵/.test(models) && /上限|上下限/.test(features) &&
     !/(?:上限|高水位).{0,18}(?:停泵|停止|断开|关闭|关泵)|(?:停泵|停止补水).{0,12}(?:上限|高水位)/.test(features))
     problems.push('补水要闭环，低于下限启动，达到上限停止，手动模式也保留上限保护');
+  if(needs.manualPump && !manualPumpStop(features))
+    problems.push('用户要求手动开关泵，写清按键开泵与再次按键停泵，停泵后保持手动状态，切回自动才恢复自动控制');
+  if(needs.parking)problems.push(...gateSequenceIssues(functions,models));
+  problems.push(...buttonIssues(models,features));
   if(needs.parking && /满位|车位已满|剩余车位|余位|车位数/.test(features) && /抬杆|升杆|开闸|开启道闸/.test(features)
     && !/有(?:空|剩余)?车位|有余位|未满|(?:车位|余位|空位).{0,5}(?:大于|高于|>|＞|非零|充足)|(?:满位|已满|余位为零).{0,9}(?:落杆|关闭|不放行|拦截)|禁止入场|不(?:予)?(?:抬杆|放行|开闸|开杆)|拒绝入场|禁止抬杆/.test(features))
     problems.push('道闸需说明有空位才允许进场，满位禁止抬杆但仍可出场，移开后才允许下一次计数');
@@ -675,12 +735,12 @@ export function schemeResultIssues(result, policy) {
   if (devices.some(device => CLOUD_USAGE.test(device.model) || CLOUD_NAMES.some(([, pattern]) => pattern.test(device.model)))) issues.push('云平台不能作为实体器件，应在对应功能中说明');
   if (policy.appMode === 'none') {
     if (APP_NAMES.some(([, pattern]) => positiveMention(functionText, pattern))) issues.push('未选择APP设计软件，不得自行增加自制APP或小程序的开发工具');
-    // A phone opening the device's local web page needs no installed companion app.
+    // A browser or existing BLE terminal does not imply custom app development.
     const appFeatures=functions.filter(line=>{
       if (/APP|小程序|Android|客户端|移动应用|手机应用/i.test(line)) return true;
       const web=(policy.communication.required.includes('wifi') || /Wi-?Fi|局域网|热点/i.test(line))
         && /浏览器|网页|Web\s*页面|(?:局域网|热点|本地|设备端|Wi-?Fi).{0,10}页面/i.test(line);
-      const terminal=/(?:蓝牙|\bBLE\b).{0,8}(?:调试终端|调试助手|串口终端)/i.test(line);
+      const terminal=/(?:蓝牙|\bBLE\b).{0,8}(?:调试终端|调试助手|调试工具|串口终端|扫描工具)/i.test(line);
       return !web && !terminal;
     }).join('\n');
     if (policy.cloudMode === 'none' && positiveMention(appFeatures, APP_USAGE)) issues.push('未选择APP且附加要求未要求APP，不得自动加入手机APP或小程序功能');

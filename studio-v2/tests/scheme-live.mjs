@@ -3,6 +3,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import vm from 'node:vm';
 import {buildSchemePolicy,completeSchemeAdc,prepareSchemeParts,schemeResultIssues} from '../scheme-policy.js';
 import {buildSchemeMessages} from '../prompts.js';
+import {parseDeviceLine} from '../hardware-models.js';
 import {buildAiPayload} from '../ai-runtime.js';
 import {AI_SCHEMAS} from '../ai-schemas.js';
 import '../github-config.js';
@@ -52,7 +53,7 @@ if(!replay && !file)throw Error('仅在本机指定临时密钥文件路径后�
 const key=replay?'':(await readFile(file,'utf8')).replaceAll('\0','').trim().match(/sk-[A-Za-z0-9_-]{16,}/)?.[0];
 if(!replay && !key)throw Error('本地文件没有可用密钥');
 // Keep the previously reviewed samples intact.
-const dir=new URL('output/scheme-live-20261221-3/',import.meta.url);
+const dir=new URL('output/scheme-live-20261221-4/',import.meta.url);
 await mkdir(dir,{recursive:true});
 let calls=0;
 let fatal=false;
@@ -64,7 +65,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   const attempts=[];
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
-    buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
+    parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
     nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({}),parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
     async callAi(messages,opts){

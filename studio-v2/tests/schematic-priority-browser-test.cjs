@@ -1,7 +1,7 @@
 // Run against an isolated local preview. All model requests are intercepted.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const base = 'http://127.0.0.1:8787/';
+const base = 'http://127.0.0.1:' + (Number(process.env.MCU_TEST_PORT) || 8787) + '/';
 const fixture = {
   controller:'STM32F103C8T6',
   devices:[{model:'STM32F103C8T6',role:'主控'},{model:'NEO-6M GPS',role:'定位',interfaceType:'UART'},{model:'ATGM336',role:'定位'}],

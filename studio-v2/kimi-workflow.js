@@ -1,4 +1,4 @@
-import {resolveModels} from './hardware-models.js?v=20261213-6';
+import {resolveModels} from './hardware-models.js?v=20261221-4';
 import {extractProgram, stripProgramComments, maskSecrets} from './program-reader.js?v=20261213-6';
 import { activeChapterRecords } from './outline-policy.js?v=20261213-2';
 import { applyExactPatches } from './ai-runtime.js?v=20261017-1';
