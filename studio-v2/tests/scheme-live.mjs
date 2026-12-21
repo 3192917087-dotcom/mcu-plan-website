@@ -66,7 +66,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
     parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
-    nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({}),parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
+    nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({replaceChildren(){},prepend(){}}),document:{createElement:()=>({setAttribute(){}})},parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
     async callAi(messages,opts){
       if(replay){

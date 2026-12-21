@@ -1,4 +1,4 @@
-import { parseReferenceOutline } from './outline-policy.js?v=20261213-2';
+import { parseReferenceOutline } from './outline-policy.js?v=20261222-3';
 import { normalizeReferenceSource, normalizeReferenceOcr, referenceTextAssessment, referenceOcrScore } from './reference-text.js?v=20261018-3';
 
 export const REFERENCE_IMPORT_VERSION = 3;

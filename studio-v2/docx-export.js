@@ -5,7 +5,11 @@ const {
   Bookmark,
   BorderStyle,
   Document,
+  DocumentGridType,
   Footer,
+  Header,
+  Tab,
+  InternalHyperlink,
   HeadingLevel,
   ImageRun,
   LevelFormat,
@@ -64,6 +68,7 @@ const WPS_BUILTIN_PARAGRAPH_STYLES = [
   { from: 'Heading1', to: '2', name: 'heading 1' },
   { from: 'Heading2', to: '3', name: 'heading 2' },
   { from: 'Heading3', to: '4', name: 'heading 3' },
+  { from: 'Heading4', to: '6', name: 'heading 4' },
   { from: 'Caption', to: '5', name: 'caption' },
 ];
 
@@ -173,10 +178,28 @@ function normalizePayload(input = {}) {
   };
 }
 
-function pageSetup({ pageNumbers } = {}) {
+function bounded(value,min,max,fallback) {
+  const n=Number(value);
+  return Number.isFinite(n) && n>=min && n<=max ? n : fallback;
+}
+
+// Keep all measurements local to this document; simultaneous exports must not share a template.
+function paperGeometry(layout,landscape=false) {
+  const m=layout?.margins || {}, h=layout?.header || {};
+  const cm=(n,lo,hi,def)=>convertMillimetersToTwip(10*bounded(n,lo,hi,def));
+  const margin={
+    top:cm(m.top,1,6,2.5),bottom:cm(m.bottom,1,6,2.5),
+    left:cm(m.left,1,5,3),right:cm(m.right,1,5,2.5),
+    header:cm(h.top,.5,4,1.5),footer:cm(h.distance,.5,4,1.75),
+    gutter:cm(m.bind,0,2,0),
+  };
+  return {margin,landscape,width:(landscape?PAGE_HEIGHT:PAGE_WIDTH)-margin.left-margin.right-margin.gutter};
+}
+
+function pageSetup({ pageNumbers, geometry } = {}) {
   return {
-    size: { width: PAGE_WIDTH, height: PAGE_HEIGHT, orientation: PageOrientation.PORTRAIT },
-    margin: {
+    size: { width: PAGE_WIDTH, height: PAGE_HEIGHT, orientation: geometry?.landscape?PageOrientation.LANDSCAPE:PageOrientation.PORTRAIT },
+    margin: geometry?.margin || {
       top: MARGIN_TOP,
       bottom: MARGIN_BOTTOM,
       left: MARGIN_LEFT,
@@ -189,10 +212,13 @@ function pageSetup({ pageNumbers } = {}) {
   };
 }
 
-function pageNumberFooter() {
+function pageNumberFooter(visible=true,side) {
+  // An explicit blank footer breaks inheritance from a preceding numbered section.
+  if (!visible) return new Footer({children:[new Paragraph({style:'ThesisPageNumber',children:[]})]});
   return new Footer({
     children: [new Paragraph({
       style: 'ThesisPageNumber',
+      ...(side?{alignment:paperAlignment[side]}:{}),
       children: [new TextRun({ children: [PageNumber.CURRENT] })],
     })],
   });
@@ -205,7 +231,7 @@ function bodyRun(text, options = {}) {
   if (options.bold) run.bold = true;
   if (options.italics) run.italics = true;
   if (options.superScript) run.superScript = true;
-  if (options.color) run.color = options.color;
+
   if (options.break) run.break = options.break;
   return new TextRun(run);
 }
@@ -217,6 +243,129 @@ function referenceField(number) {
   // 只保留上标语义，字号继承正文样式，修改WPS“正文”后可同步变化。
   if (Array.isArray(field.root) && field.root[1]) field.root[1] = bodyRun(String(number), { superScript: true });
   return field;
+}
+
+// Identify only stand-alone captions, not sentences or drawing instructions.
+function parseCaption(line) {
+  const text=line.trim().replace(/^#{1,6}\s+(?=[图表])/,'').replace(/^(?:\*\*|【)\s*(.*?)\s*(?:\*\*|】)$/,'$1');
+  const found=text.match(/^(图|表)\s*(\d+)(?:\s*[-－—–.．]\s*(\d+))?([\s：:、]+)(.+)$/);
+  if (!found) return null;
+  const [,kind,major,minor,space,title]=found;
+  if (/^(?:中(?:的|可以|给出|显示|，)|所示|表明|显示了|给出[了的]?|可见|为该|可以看出|反映了|说明了|所列|所描述|是本|展示了|描绘了)|[。！？；]$/.test(title)) return null;
+  return {kind,major,minor,space,title};
+}
+
+function captionKey(kind,first,second,chapter){
+  return kind+(second?first+'-'+second:chapter+':'+first);
+}
+
+// Work on the export copy only. Some imported drafts contain an image slot
+// or Markdown table but no caption paragraph. Recover it before indexing REF.
+function prepareCaptionLines(chapter,artifacts) {
+  const lines=chapter.content.split('\n');
+  const occupied=new Set();
+  const fenced=new Set();
+  const plans=(artifacts||[]).filter(a=>a.tableNumber&&String(a.chapterId)===chapter.id);
+  const nextText=(i,step)=>{
+    while(i>=0&&i<lines.length&&!lines[i].trim())i+=step;
+    return i;
+  };
+  const isTable=i=>Boolean(lines[i]?.includes('|')&&lines[i+1]&&isTableSeparator(lines[i+1]));
+  let code=false;
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(/^(?:~{3}|\x60{3})/.test(line)){code=!code;fenced.add(i);continue}
+    if(code){fenced.add(i);continue}
+    const cap=parseCaption(line);
+    if(cap)occupied.add(captionKey(cap.kind,cap.major,cap.minor,chapter.id));
+  }
+  let tableIndex=0;
+  for(let i=0;i<lines.length;i++){
+    if(fenced.has(i))continue;
+    const marker=lines[i].trim().match(/^【非正文·(?:插图位置|Mermaid(?:流程)?图?)[：:]\s*图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*([^】\n]*)】/i);
+    if(marker){
+      const key=captionKey('图',marker[1],marker[2],chapter.id);
+      if(occupied.has(key)||!marker[3].trim())continue;
+      let end=nextText(i+1,1);
+      while(fenced.has(end))end=nextText(end+1,1);
+      if(!/^【非正文结束】/.test(lines[end]?.trim()||''))end=i;
+      lines[end]+='\n图'+marker[1]+'-'+marker[2]+' '+marker[3].trim();
+      occupied.add(key);
+      continue;
+    }
+    if(!isTable(i))continue;
+    const start=i, previous=nextText(i-1,-1);
+    const plan=plans[tableIndex++];
+    while(lines[i+1]?.includes('|'))i++;
+    if(parseCaption(lines[previous]||'')?.kind==='表')continue;
+    const after=nextText(i+1,1);
+    let title;
+    if(parseCaption(lines[after]||'')?.kind==='表'&&!isTable(nextText(after+1,1))){
+      title=lines[after].trim();
+      lines[after]='';
+    }else{
+      const refs=Array.from((lines[previous]||'').matchAll(/表\s*(\d+)\s*[-－—–.．]\s*(\d+)/g));
+      const ref=refs.reverse().find(m=>m[1]===chapter.id&&!occupied.has('表'+m[1]+'-'+m[2]));
+      const planned=String(plan?.tableNumber||'').replace(/^表\s*/,'');
+      let number=ref?ref[1]+'-'+ref[2]:planned;
+      let index=tableIndex;
+      while(!number||occupied.has('表'+number))number=chapter.id+'-'+index++;
+      const match=plans.find(a=>String(a.tableNumber).replace(/^表\s*/,'')===number);
+      const headers=parseTableRow(lines[start]).map(h=>h.replace(/\*\*/g,'')).filter(h=>h&&h.length<=12);
+      const name=cleanText(match?.title,120).replace(/\s+/g,' ')||((headers.slice(0,2).join('与')||chapter.title)+'一览表');
+      title='表'+number+' '+name;
+      occupied.add('表'+number);
+    }
+    lines[start]=title+'\n'+lines[start];
+  }
+  return lines.join('\n');
+}
+
+// Index captions in document order so references can precede the object.
+function planCaptions(chapters,layout){
+  const format=layout?.num?.label??'3-1';
+  const continuous=format.trim()==='1';
+  const separator=format.includes('.')?'.':format.includes('–')?'–':'-';
+  const gap=format.startsWith(' ')?' ':'';
+  const targets=new Map(), counters=new Map();
+  for(const chapter of chapters){
+    let code=false;
+    for(const raw of chapter.content.split('\n')){
+      if(/^(?:~{3}|\x60{3})/.test(raw.trim())){code=!code;continue}
+      if(code)continue;
+      const match=parseCaption(raw);
+      if(!match)continue;
+      const {kind,major,minor}=match;
+      const key=captionKey(kind,major,minor,chapter.id);
+      if(targets.has(key))continue;
+      // Legacy exports can combine excerpts from several chapters.
+      const chapterNumber=!layout&&minor?major:chapter.id;
+      const group=kind+(continuous?'':chapterNumber);
+      const ordinal=(counters.get(group)||0)+1;
+      counters.set(group,ordinal);
+      const prefix=kind+gap+(continuous?'':chapterNumber+separator);
+      targets.set(key,{id:(kind==='图'?'Fig':'Tab')+'Caption'+(targets.size+1),
+        number:String(ordinal),prefix,gap:layout?.num?.titleGap,title:match.title,kind,
+        code:'SEQ '+kind+' \\* ARABIC'+(continuous?'':' \\s 1')});
+    }
+  }
+  return targets;
+}
+
+// Keep cached text for readers that do not calculate fields on open.
+// A reference to an absent caption in a partial draft stays ordinary text.
+function captionReferences(text,ctx,options={}){
+  if(!ctx?.targets?.size)return [bodyRun(text,options)];
+  const runs=[];let cursor=0;
+  for(const m of text.matchAll(/(图|表)[ \t　]*(\d+)(?:[ \t　]*[-－—–.．][ \t　]*(\d+))?(?!\d|[－—–.．-]\d)/g)){
+    const target=ctx.targets.get(captionKey(m[1],m[2],m[3],ctx.chapter));
+    if(!target)continue;
+    if(m.index>cursor)runs.push(bodyRun(text.slice(cursor,m.index),options));
+    runs.push(bodyRun(target.prefix,options),new SimpleField('REF '+target.id+' \\h',target.number));
+    cursor=m.index+m[0].length;
+  }
+  if(cursor<text.length||!runs.length)runs.push(bodyRun(text.slice(cursor),options));
+  return runs;
 }
 
 function inlineRuns(text, options = {}) {
@@ -231,15 +380,22 @@ function inlineRuns(text, options = {}) {
       const field = referenceField(number);
       if (field) return [bodyRun('[', { superScript: true }), field, bodyRun(']', { superScript: true })];
     }
-    return bodyRun(bold ? part.slice(2, -2) : part, { ...options, bold: options.bold || bold, superScript: options.superScript || citation });
+    return captionReferences(bold ? part.slice(2, -2) : part, options.captions, { ...options, bold: options.bold || bold, superScript: options.superScript || citation });
   });
 }
 
-function headingParagraph(text, level, { pageBreakBefore = false } = {}) {
+function headingParagraph(text, level, { pageBreakBefore = false, toc } = {}) {
+  const runs=inlineRuns(text);
+  let children=runs;
+  if (toc && level<=toc.depth) {
+    const id='PaperToc'+(toc.items.length+1);
+    toc.items.push({level,text,id});
+    children=[new Bookmark({id,children:runs})];
+  }
   return new Paragraph({
-    style: level === 1 ? 'Heading1' : level === 2 ? 'Heading2' : 'Heading3',
-    pageBreakBefore,
-    children: inlineRuns(text),
+    style: 'Heading'+level,
+    ...(pageBreakBefore?{pageBreakBefore:true}:{}),
+    children,
   });
 }
 
@@ -247,14 +403,14 @@ function bodyParagraph(text, options = {}) {
   const style = options.style || 'Normal';
   const paragraph = {
     style,
-    children: inlineRuns(text, { bold: options.bold, italics: options.italics }),
+    children: inlineRuns(text, { bold: options.bold, italics: options.italics, captions: options.captions }),
   };
   // 正文的字号、缩进、行距和对齐完全由段落样式控制，避免直接格式压过WPS样式修改。
   if (options.alignment) paragraph.alignment = options.alignment;
   return new Paragraph(paragraph);
 }
 
-function annotationParagraph(text) {
+function annotationParagraph(text,captions) {
   const clean = cleanText(text, 1000)
     .replace(/^【非正文·插图位置[：:]\s*/, '插图位置：')
     .replace(/^【非正文·(?:Mermaid图|Mermaid流程图)[：:]\s*/, 'Mermaid绘图代码：')
@@ -263,7 +419,7 @@ function annotationParagraph(text) {
     .trim();
   return new Paragraph({
     style: 'ThesisFigurePlaceholder',
-    children: [bodyRun(`${clean}（非正文）`)],
+    children: captionReferences(clean+'（非正文）',captions),
   });
 }
 
@@ -274,14 +430,29 @@ function mermaidCodeParagraph(lines) {
   });
 }
 
-function captionParagraph(text) {
+function captionParagraph(caption,target,separate) {
+  const sequence=new SimpleField(target.code,target.number);
+  const gap=target.gap==='full'?'　':target.gap==='half'?' ':caption.space;
+  // Keep the start of the paragraph OUTSIDE the bookmark: WPS expands a
+  // bookmark at offset zero to include a new caption inserted before it.
+  const label=new Bookmark({id:target.id,children:[sequence]});
   return new Paragraph({
-    style: 'Caption',
-    children: [bodyRun(text)],
+    style: separate && caption.kind === '表' ? 'ThesisTableCaption' : 'Caption',
+    ...(!separate?{keepNext:caption.kind==='表',keepLines:true}:{}),
+    children:[bodyRun(target.prefix),label,bodyRun(gap+caption.title)],
   });
 }
 
-function formulaParagraph(text) {
+function formulaParagraph(text,options) {
+  const parts=options?.rightNumber&&text.match(/^(.+?)\s*([（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)])\s*$/);
+  if(parts){
+    const width=options.width||CONTENT_WIDTH;
+    return new Paragraph({
+      style:'ThesisFormula',alignment:AlignmentType.LEFT,indent:{firstLine:0,left:0,right:0},
+      tabStops:[{type:'center',position:Math.round(width/2)},{type:'right',position:width}],
+      children:[new TextRun({children:[new Tab()]}),...inlineRuns(parts[1]),new TextRun({children:[new Tab()]}),bodyRun(parts[2])],
+    });
+  }
   return new Paragraph({
     style: 'ThesisFormula',
     children: inlineRuns(text),
@@ -296,11 +467,11 @@ function abstractParagraphs(text, options = {}) {
   return normalized.map(item => bodyParagraph(item, options));
 }
 
-function listParagraph(text, ordered) {
+function listParagraph(text, ordered,captions) {
   return new Paragraph({
     style: 'ThesisList',
     numbering: { reference: ordered ? 'thesis-decimal' : 'thesis-bullet', level: 0 },
-    children: inlineRuns(text),
+    children: inlineRuns(text,{captions}),
   });
 }
 
@@ -313,13 +484,13 @@ function isTableSeparator(line) {
   return cells.length > 1 && cells.every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, '')));
 }
 
-function tableFromLines(lines) {
+function tableFromLines(lines, contentWidth=CONTENT_WIDTH,captions) {
   const rows = lines.map(parseTableRow).filter(row => row.length > 1);
   if (rows.length > 1 && rows[1].every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, '')))) rows.splice(1, 1);
   const columnCount = Math.max(...rows.map(row => row.length));
-  const baseWidth = Math.floor(CONTENT_WIDTH / columnCount);
+  const baseWidth = Math.floor(contentWidth / columnCount);
   const widths = Array.from({ length: columnCount }, (_, index) => index === columnCount - 1
-    ? CONTENT_WIDTH - baseWidth * (columnCount - 1)
+    ? contentWidth - baseWidth * (columnCount - 1)
     : baseWidth);
   const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
   const line = { style: BorderStyle.SINGLE, size: 8, color: '000000' };
@@ -339,13 +510,13 @@ function tableFromLines(lines) {
       },
       children: [new Paragraph({
         style: rowIndex === 0 ? 'ThesisTableHeader' : 'ThesisTableText',
-        children: inlineRuns(row[cellIndex] || ''),
+        children: inlineRuns(row[cellIndex] || '',{captions}),
       })],
     })),
   }));
   return new Table({
     rows: tableRows,
-    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    width: { size: contentWidth, type: WidthType.DXA },
     columnWidths: widths,
     layout: TableLayoutType.FIXED,
     borders: { top: strong, bottom: strong, left: none, right: none, insideHorizontal: none, insideVertical: none },
@@ -359,6 +530,11 @@ function numberedHeadingLevel(text, allowCompact = false) {
   // “第1章为绪论……”这类论文组织结构说明是正文，不能进入目录。
   if (/^第\s*[一二三四五六七八九十百\d]+\s*章/.test(value)) return 0;
   if (/^\d+[.．]\d+\s*[Vv](?=\s|[\u3400-\u9fff]|$)/.test(value)) return 0;
+  const fourthLevel = allowCompact
+    ? /^\d+(?:[.．]\d+){3}(?=\s|[、：:）)]|[\u3400-\u9fff])/
+    : /^\d+(?:[.．]\d+){3}(?=\s|[、：:）)])/;
+  // A bare IP address at the beginning of ordinary prose is not a subheading.
+  if(fourthLevel.test(value)&&!/^(\d{2,}|0)[.．]/.test(value)&&!/[。！？；]$/.test(value))return 4;
   const thirdLevel = allowCompact
     ? /^\d+[.．]\d+[.．]\d+(?=\s|[、：:）)]|[\u3400-\u9fff])/
     : /^\d+[.．]\d+[.．]\d+(?=\s|[、：:）)])/;
@@ -376,9 +552,9 @@ function headingLevelFromLine(line) {
   const text = (hash ? hash[2] : value).trim();
   const semanticText = text.replace(/^\*\*(.+)\*\*$/, '$1').trim();
   if (/^第\s*[一二三四五六七八九十百\d]+\s*章/.test(semanticText)) return { level: 0, text };
-  const numberedLevel = numberedHeadingLevel(text, Boolean(hash));
-  if (numberedLevel) return { level: numberedLevel, text };
-  // 正式论文标题必须有 N.N 或 N.N.N 编号。仅有 Markdown 井号的文字
+  const numberedLevel = numberedHeadingLevel(semanticText, Boolean(hash));
+  if (numberedLevel) return { level: numberedLevel, text:semanticText };
+  // 正式论文标题必须有 N.N 到 N.N.N.N 编号。仅有 Markdown 井号的文字
   // 只作正文处理并去掉井号，避免普通加粗提示意外进入 Word 目录。
   return hash ? { level: 0, text } : null;
 }
@@ -451,12 +627,13 @@ function drawingBrief(title,lines) {
 function contentBlocks(content,options={}) {
   const lines = cleanText(content, 300000).split('\n');
   const blocks = [];
-  const placedImages = new Set(), placedCaptions = new Set();
+  const {captions}=options;
+  const placedImages = new Set();
   let paragraphLines = [];
   let graphName = "";
   const flushParagraph = () => {
     const text = paragraphLines.join('').trim();
-    splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph)));
+    splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph,{captions})));
     paragraphLines = [];
   };
   for (let index = 0; index < lines.length; index += 1) {
@@ -485,20 +662,24 @@ function contentBlocks(content,options={}) {
         index += 1;
       }
       index -= 1;
-      blocks.push(tableFromLines(tableLines));
+      blocks.push(tableFromLines(tableLines,options.width,captions));
       continue;
     }
-    const heading = headingLevelFromLine(line);
+    const heading = parseCaption(line) ? null : headingLevelFromLine(line);
     if (heading) {
       flushParagraph();
-      blocks.push(heading.level > 0 ? headingParagraph(heading.text, heading.level) : bodyParagraph(heading.text));
+      const gap=options.headingGap;
+      const title=gap==='full'||gap==='half'
+        ? heading.text.replace(/^(\d+(?:[.．]\d+){1,3})(?![.．\d])\s*/, '$1'+(gap==='full'?'　':' '))
+        : heading.text;
+      blocks.push(heading.level > 0 ? headingParagraph(title, heading.level,{toc:options.toc}) : bodyParagraph(heading.text,{captions}));
       continue;
     }
     const ordered = line.match(/^(?:\d+[)）、]\s*|\d+\.\s+)(.+)$/);
     const bullet = line.match(/^[-*+]\s+(.+)$/);
     if (ordered || bullet) {
       flushParagraph();
-      blocks.push(listParagraph((ordered || bullet)[1].trim(), Boolean(ordered)));
+      blocks.push(listParagraph((ordered || bullet)[1].trim(), Boolean(ordered),captions));
       continue;
     }
     if (/^【非正文结束】/.test(line)) {
@@ -507,7 +688,7 @@ function contentBlocks(content,options={}) {
     }
     if (/^【非正文/.test(line)) {
       flushParagraph();
-      const number=line.match(/图\s*(\d+)\s*[-－—.]\s*(\d+)/);
+      const number=line.match(/图\s*(\d+)\s*[-－—–.．]\s*(\d+)/);
       if(number && /插图位置/.test(line)){
         const key=number[1]+'-'+number[2];
         if(placedImages.has(key))continue;
@@ -516,30 +697,33 @@ function contentBlocks(content,options={}) {
       const image=number&&options.images?.[number[1]+'-'+number[2]];
       if (image&&/插图位置/.test(line)&&ImageRun) {
         const width=Number(image.width),height=Number(image.height);
-        const scale=Math.min(1,(image.type==='png'?505:330)/width,(image.type==='png'?360:245)/height);
-        blocks.push(new Paragraph({alignment:AlignmentType.CENTER,keepNext:true,spacing:{before:120,after:100},children:[new ImageRun({type:image.type,data:image.data,transformation:{width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))},altText:{name:image.name||'电路图',title:line,description:image.credit||'项目资料'}})]}));
+        const scale=Math.min(1,(options.width||CONTENT_WIDTH)/15/width,(image.type==='png'?505:330)/width,(image.type==='png'?360:245)/height);
+        blocks.push(new Paragraph({alignment:AlignmentType.CENTER,keepNext:true,...(options.toc?{indent:{firstLine:0}}:{}),spacing:{before:120,after:100,...(options.toc?{line:240,lineRule:LineRuleType.AUTO}:{})},children:[new ImageRun({type:image.type,data:image.data,transformation:{width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))},altText:{name:image.name||'电路图',title:line,description:image.credit||'项目资料'}})]}));
         if(image.credit)options.credits?.add('图'+number[1]+'-'+number[2]+'　'+image.credit);
       } else if(options.wps&&line.includes('Mermaid')){
         graphName=line.replace(/^.*?[：:]\s*/,'').replace(/】$/,'');
-        blocks.push(annotationParagraph('【非正文·WPS 在线绘图提示　'+graphName+'】'));
-      } else blocks.push(annotationParagraph(line));
+        blocks.push(annotationParagraph('【非正文·WPS 在线绘图提示　'+graphName+'】',captions));
+      } else blocks.push(annotationParagraph(line,captions));
       continue;
     }
-    if (/[=＝]/.test(line) && /[（(]\s*\d+\s*[-－—.]\s*\d+\s*[）)]\s*$/.test(line)) {
+    if (/[=＝]/.test(line) && /[（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)]\s*$/.test(line)) {
       flushParagraph();
-      blocks.push(formulaParagraph(line));
+      blocks.push(formulaParagraph(line,options));
       continue;
     }
-    if (/^(?:图|表)\s*\d+(?:[-.]\d+)?\s|^【(?:图|表)/.test(line)) {
-      flushParagraph();
-      const figure=line.match(/^图\s*(\d+)\s*[-－—.]\s*(\d+)\s+/);
-      if(figure){
-        const key=figure[1]+'-'+figure[2];
-        if(placedCaptions.has(key))continue;
-        placedCaptions.add(key);
+    const caption=parseCaption(line);
+    if(caption){
+      const {kind,major,minor}=caption;
+      const key=captionKey(kind,major,minor,captions.chapter);
+      const target=captions.targets.get(key);
+      if(target){
+        flushParagraph();
+        if(!captions.used.has(key)){
+          blocks.push(captionParagraph(caption,target,Boolean(options.toc)));
+          captions.used.add(key);
+        }
+        continue;
       }
-      blocks.push(captionParagraph(line));
-      continue;
     }
     paragraphLines.push(line);
   }
@@ -559,19 +743,22 @@ function stripLeadingChapterHeading(content, id, title) {
   return lines.join('\n').trim();
 }
 
-function frontHeading(text, { english = false, pageBreakBefore = false } = {}) {
+function frontHeading(text, { english = false, pageBreakBefore = false, style } = {}) {
   return new Paragraph({
-    style: english ? 'ThesisFrontHeadingEnglish' : 'ThesisFrontHeading',
-    pageBreakBefore,
+    style: style || (english ? 'ThesisFrontHeadingEnglish' : 'ThesisFrontHeading'),
+    ...(pageBreakBefore?{pageBreakBefore:true}:{}),
     children: [bodyRun(text)],
   });
 }
 
-function keywordParagraph(keywords, { english = false } = {}) {
+function keywordParagraph(keywords, { english = false, spec } = {}) {
+  const label = spec?.labelFont;
+  const font = label && label !== 'inherit'
+    ? { ascii:label, hAnsi:label, eastAsia:label, cs:label } : undefined;
   return new Paragraph({
     style: english ? 'ThesisKeywordsEnglish' : 'ThesisKeywords',
     children: [
-      bodyRun(english ? 'Keywords: ' : '关键词：', { bold: true }),
+      new TextRun({ text: english ? 'Keywords: ' : '关键词：', bold: spec?.labelBold !== false, font }),
       bodyRun(keywords),
     ],
   });
@@ -580,7 +767,7 @@ function keywordParagraph(keywords, { english = false } = {}) {
 function englishTitleParagraph(title, { pageBreakBefore = false, cover = false } = {}) {
   return new Paragraph({
     style: cover ? 'ThesisCoverTitleEnglish' : 'ThesisEnglishTitle',
-    pageBreakBefore,
+    ...(pageBreakBefore?{pageBreakBefore:true}:{}),
     children: [bodyRun(title)],
   });
 }
@@ -638,6 +825,11 @@ function documentStyles() {
         name: '标题 3',
         run: { font: FONT_HEADING, size: 24, bold: true, color: '000000' },
         paragraph: { alignment: AlignmentType.LEFT, keepNext: true, outlineLevel: 2, indent: { firstLine: 0 }, spacing: { before: 120, after: 60, line: BODY_LINE, lineRule: LineRuleType.AUTO } },
+      },
+      heading4: {
+        name:'标题 4',
+        run:{font:FONT_HEADING,size:24,bold:true,color:'000000'},
+        paragraph:{alignment:AlignmentType.LEFT,keepNext:true,outlineLevel:3,indent:{firstLine:0},spacing:{before:60,after:60,line:BODY_LINE,lineRule:LineRuleType.AUTO}},
       },
     },
     paragraphStyles: [
@@ -734,8 +926,8 @@ function documentStyles() {
         basedOn: 'Normal',
         next: 'Normal',
         quickFormat: true,
-        run: { font: FONT_BODY, size: 21, bold: true, color: '985408' },
-        paragraph: { alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO }, shading: { fill: 'FFF1CB' }, border: { top: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, bottom: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, left: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' }, right: { style: BorderStyle.DASHED, size: 6, color: '8DB4A6' } } },
+        run: { font: FONT_BODY, size: 21, bold: true, color: '000000' },
+        paragraph: { alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO }, border: { top: { style: BorderStyle.DASHED, size: 6, color: '000000' }, bottom: { style: BorderStyle.DASHED, size: 6, color: '000000' }, left: { style: BorderStyle.DASHED, size: 6, color: '000000' }, right: { style: BorderStyle.DASHED, size: 6, color: '000000' } } },
       },
       {
         id: 'ThesisMermaidCode',
@@ -743,8 +935,8 @@ function documentStyles() {
         basedOn: 'Normal',
         next: 'Normal',
         quickFormat: true,
-        run: { font: FONT_MONO, size: 19, color: '333333' },
-        paragraph: { alignment: AlignmentType.LEFT, indent: { left: 240, right: 240, firstLine: 0 }, spacing: { before: 60, after: 60, line: 280, lineRule: LineRuleType.AUTO }, shading: { fill: 'F4F6F8' }, keepLines: true },
+        run: { font: FONT_MONO, size: 19, color: '000000' },
+        paragraph: { alignment: AlignmentType.LEFT, indent: { left: 240, right: 240, firstLine: 0 }, spacing: { before: 60, after: 60, line: 280, lineRule: LineRuleType.AUTO }, keepLines: true },
       },
       {
         id: 'ThesisTableText',
@@ -810,6 +1002,194 @@ function documentStyles() {
   };
 }
 
+const manualStyles = {
+  coverKind:['ThesisCoverType','论文封面类型'],coverTitle:['ThesisCoverTitle','论文封面题目'],coverEn:['ThesisCoverTitleEnglish','论文封面英文题目'],
+  body:['Normal','正文'], h1:['Heading1','标题 1'], h2:['Heading2','标题 2'], h3:['Heading3','标题 3'],h4:['Heading4','标题 4'],
+  cn:['ThesisAbstractCn','论文中文摘要正文'],en:['ThesisAbstractEn','论文英文摘要正文'],
+  cnt:['ThesisFrontHeading','论文中文摘要标题'],ent:['ThesisFrontHeadingEnglish','论文英文摘要标题'],
+  cnk:['ThesisKeywords','论文中文关键词'],enk:['ThesisKeywordsEnglish','论文英文关键词'],
+  toc:['ThesisContentsHeading','论文目录标题'],toc1:['TOC1','toc 1'],toc2:['TOC2','toc 2'],toc3:['TOC3','toc 3'],toc4:['TOC4','toc 4'],
+  fig:['Caption','题注'],tab:['ThesisTableCaption','论文表题'],cell:['ThesisTableText','论文表格文字'],
+  head:['ThesisTableHeader','论文表头文字'],eq:['ThesisFormula','论文公式'],
+  ref:['ThesisReference','论文参考文献'],ack:['ThesisAcknowledgment','论文致谢正文'],
+};
+const paperAlignment={left:AlignmentType.LEFT,center:AlignmentType.CENTER,right:AlignmentType.RIGHT,justify:AlignmentType.JUSTIFIED};
+
+function paperStyles(layout,width) {
+  const styles=documentStyles();
+  if (!layout) return styles;
+  const paragraphs=styles.paragraphStyles;
+  // Keep normal and heading styles editable, and isolate per-section fonts from global changes.
+  styles.default.document.paragraph.indent={firstLine:0};
+  for (const [key,[id,name]] of Object.entries(manualStyles)) {
+    if(key.startsWith('cover')&&!layout[key])continue;
+    const isHeading=/^h[1-4]$/.test(key);
+    let style=isHeading?styles.default['heading'+key[1]]:paragraphs.find(style=>style.id===id);
+    if (!style) {
+      style={id,name,next:'Normal',quickFormat:true};
+      paragraphs.push(style);
+    }
+    const spec=layout[key]||layout.body||{};
+    const pt=bounded(spec.pt,5,72,12);
+    const twips=n=>Math.round(bounded(n,0,144,0)*20);
+    const minimum=spec.line==='atLeast';
+    const fixed=bounded(spec.exact,1,144,20);
+    const lineHeight=spec.line==='exact' ? fixed : minimum?Math.max(fixed,pt):pt*bounded(spec.multiple,.5,5,1.5);
+    // Older readers use the twip fallback. WPS reads native line units below.
+    const gap=n=>spec.spaceUnit==='line'?Math.round(bounded(n,0,12,0)*lineHeight*20):twips(n);
+    const toTwips=n=>Math.round(n*pt*20);
+    const offset=toTwips(bounded(spec.indent,0,8,0));
+    const left=toTwips(bounded(spec.leftChars,0,12,0));
+    const right=toTwips(bounded(spec.rightChars,0,12,0));
+    const hanging=spec.hang??(key==='ref');
+    const exact=spec.line==='exact';
+    const tocLevel=/^toc[1-4]$/.test(key);
+    const font=cleanText(spec.latin||LATIN_FONT,60),cn=cleanText(spec.cn||CN_BODY_FONT,60);
+    style.name=name;
+    style.basedOn=undefined;
+    style.run={
+      font:{ascii:font,hAnsi:font,cs:font,eastAsia:cn},
+      size:Math.round(pt*2),bold:Boolean(spec.bold),italics:Boolean(spec.italic),color:'000000',
+      characterSpacing:Math.round(bounded(spec.tracking,-5,20,0)*20),
+      scale:Math.round(bounded(spec.scale,10,300,100)),position:Math.round(bounded(spec.position,-12,12,0)*2),
+      language:{value:/^en/.test(key)?'en-US':'zh-CN',eastAsia:'zh-CN'},snapToGrid:Boolean(layout.margins?.grid),
+    };
+    style.paragraph={
+      ...style.paragraph,
+      alignment:paperAlignment[spec.align]||AlignmentType.JUSTIFIED,
+      // DOCX first-line and hanging indents are mutually exclusive.
+      indent:{...(left||hanging||tocLevel?{left:left+(hanging||tocLevel?offset:0)}:{}),...(right?{right}:{}),
+        ...(hanging?{hanging:offset}:{firstLine:tocLevel?0:offset})},
+      spacing:{
+        before:gap(spec.before),after:gap(spec.after),
+        line:exact||minimum?twips(fixed):Math.round(bounded(spec.multiple,.5,5,1.5)*240),
+        lineRule:exact?LineRuleType.EXACT:minimum?LineRuleType.AT_LEAST:LineRuleType.AUTO,
+      },
+      ...(tocLevel?{tabStops:[{type:'right',position:width,leader:'dot'}]}:{}),
+      keepNext:spec.keepNext??(isHeading||['tab','cnt','ent','toc'].includes(key)),
+      keepLines:spec.keepLines??['fig','tab'].includes(key),
+      widowControl:spec.widow!==false,pageBreakBefore:Boolean(spec.breakBefore),
+    };
+  }
+  const folio=paragraphs.find(style=>style.id==='ThesisPageNumber');
+  folio.paragraph.alignment=paperAlignment[layout.header?.side]||AlignmentType.CENTER;
+  folio.basedOn=undefined;
+  folio.run.size=Math.round(bounded(layout.header?.footerPt,5,72,9)*2);
+  folio.paragraph.spacing.line=240;
+  paragraphs.push({id:'ThesisPageHeader',name:'论文页眉',next:'ThesisPageHeader',quickFormat:true,
+    run:{font:{...FONT_BODY,eastAsia:layout.header?.font||CN_BODY_FONT},size:Math.round(bounded(layout.header?.headPt,5,72,9)*2),color:'000000'},
+    paragraph:{alignment:paperAlignment[layout.header?.headAlign]||AlignmentType.CENTER,indent:{firstLine:0},spacing:{before:0,after:160,line:240,lineRule:LineRuleType.AUTO},
+      border:layout.header?.rule===false?undefined:{bottom:{style:BorderStyle.SINGLE,size:4,color:'000000',space:1}}},
+  });
+  const list=paragraphs.find(style=>style.id==='ThesisList');
+  list.paragraph.spacing={...paragraphs.find(style=>style.id==='Normal').paragraph.spacing};
+  return styles;
+}
+
+function sectionParts(layout,geometry,front,title,{continuation=false,unpaged=false}={}) {
+  const h=layout?.header || {};
+  const kind=front?h.front:h.pages;
+  const formatType=({upper:NumberFormat.UPPER_ROMAN,roman:NumberFormat.LOWER_ROMAN,arabic:NumberFormat.DECIMAL})[kind]
+    || (front?NumberFormat.LOWER_ROMAN:NumberFormat.DECIMAL);
+  const hide=front && h.scope==='body';
+  const dynamic=!front&&h.chapterTitle;
+  const headerVisible=!hide&&(dynamic||cleanText(h.text,100)||h.rightTitle||(h.evenOdd&&cleanText(h.evenText,100)));
+  const first=Boolean(headerVisible&&!front&&!continuation&&h.hideFirst);
+  const blankHeader=()=>new Header({children:[new Paragraph({children:[]})]});
+  const makeHeader=even=>{
+    const override=even&&cleanText(h.evenText,100);
+    const text=override||cleanText(h.text,100);
+    const showChapter=dynamic&&!override;
+    const right=!override&&!showChapter&&h.rightTitle&&title;
+    if(!right&&!showChapter&&!text)return blankHeader();
+    return new Header({children:[new Paragraph({
+      style:'ThesisPageHeader',
+      alignment:right?AlignmentType.LEFT:paperAlignment[even?h.evenAlign:h.headAlign]||AlignmentType.CENTER,
+      ...(right?{tabStops:[{type:'right',position:geometry.width}]}:{}),
+      children:[showChapter?new SimpleField('STYLEREF 1'):bodyRun(text),...(right?[new TextRun({children:[new Tab()]}),bodyRun(title)]:[])],
+    })]});
+  };
+  const headers=headerVisible?{default:makeHeader(false),...(h.evenOdd?{even:makeHeader(true)}:{}),...(first?{first:blankHeader()}:{})}:undefined;
+  const numbered=!unpaged&&kind!=='hide';
+  const grid=layout?.margins?.grid?
+    {type:DocumentGridType.LINES,linePitch:Math.round(bounded(layout.margins.gridPitch,8,60,20)*20)}:
+    {type:DocumentGridType.DEFAULT};
+  return {
+    properties:{
+      type:SectionType.NEXT_PAGE,
+      page:pageSetup({geometry,pageNumbers:{...(!continuation?{start:1}:{}),formatType}}),
+      ...(first?{titlePage:true}:{}),
+      ...(layout?{grid}:front?{}:{grid:{linePitch:BODY_LINE,charSpace:0}}),
+    },
+    headers,
+    footers:{default:pageNumberFooter(numbered),...(h.evenOdd?{even:pageNumberFooter(numbered,h.evenSide)}:{}),
+      ...(first?{first:pageNumberFooter(numbered)}:{})},
+  };
+}
+
+function chapterHeading(chapter,layout){
+  if(!layout)return /^第\s*\d+\s*章/.test(chapter.title)?chapter.title:'第'+chapter.id+'章 '+chapter.title;
+  const n=chapter.id;
+  const title=chapter.title.replace(/^第\s*[\d零一二三四五六七八九十]+\s*章(?:[、：:]|\s)*/,'').replace(/^\d+[.．]?\s+/, '');
+  const chinese=['零','一','二','三','四','五','六','七','八','九','十'][Number(n)]||n;
+  const prefix=({'第三章':'第'+chinese+'章','3':n,'3.':n+'.'})[layout.num?.chapter]||'第'+n+'章';
+  return prefix+'　'+title;
+}
+
+// Each cached line links to a real heading. A PAGEREF field lets WPS calculate page
+// numbers after repagination without guessing page breaks in the browser.
+function contentsField(toc){
+  if(!toc)return new TableOfContents('论文目录',{hyperlink:true,headingStyleRange:'1-3',useAppliedParagraphOutlineLevel:true});
+  const contentChildren=toc.items.map(({level,text,id})=>new Paragraph({
+    style:'TOC'+level,
+    children:[
+      new InternalHyperlink({anchor:id,children:[bodyRun(text)]}),
+      new TextRun({children:[new Tab()]}),
+      new SimpleField(' PAGEREF '+id+' \\h '),
+    ],
+  }));
+  return new TableOfContents('论文目录',{hyperlink:true,headingStyleRange:'1-'+toc.depth,contentChildren});
+}
+
+// Native TOC \c fields use the same sequence labels as inserted captions.
+// Never link these cached rows to the SEQ bookmarks. WPS would discard the
+// shared bookmarks on a TOC update and leave all body REF fields broken.
+// The native \h and \c switches rebuild links and page numbers on update.
+function captionIndex(targets,kind){
+  const items=[...targets.values()].filter(item=>item.kind===kind);
+  if(!items.length)return [];
+  const title=kind==='图'?'插图目录':'表格目录';
+  const contentChildren=items.map(({prefix,number,title:label})=>new Paragraph({
+    style:'TOC1',children:[bodyRun(prefix+number+'　'+label)],
+  }));
+  return [frontHeading(title,{pageBreakBefore:true,style:'ThesisContentsHeading'}),
+    new TableOfContents(title,{hyperlink:true,captionLabelIncludingNumbers:kind,contentChildren})];
+}
+
+// Keep the source chapter intact. Only split on a recognized numbered heading
+// outside a code block. A parent section applies to all of its subheadings.
+function pageSegments(content,chapter,landscape){
+  const startsWithSection=number=>landscape.some(id=>number===id||number.startsWith(id+'.'));
+  if(!landscape.length||startsWithSection(chapter))return [{content,wide:landscape.length>0}];
+  const segments=[{lines:[],wide:false}];
+  let code=false;
+  for(const line of content.split('\n')){
+    const text=line.trim();
+    if(/^(?:~{3}|\x60{3})/.test(text))code=!code;
+    if(!code&&/^(?:#+\s*)?(?:\*\*)?\d+[.．]\d+/.test(text)){
+      const heading=headingLevelFromLine(text);
+      if(heading?.level){
+        const number=heading.text.match(/^\d+(?:[.．]\d+)+/)[0].replaceAll('．','.');
+        const wide=startsWithSection(number);
+        if(wide!==segments.at(-1).wide)segments.push({lines:[],wide});
+      }
+    }
+    segments.at(-1).lines.push(line);
+  }
+  if(segments.length>1&&!segments[0].lines.some(line=>line.trim()))segments.shift();
+  return segments.map(({lines,wide})=>({wide,content:lines.join('\n')}));
+}
+
 function numberingConfig() {
   const paragraph = { indent: { left: 720, hanging: 360 }, spacing: { before: 0, after: 0, line: BODY_LINE, lineRule: LineRuleType.AUTO } };
   return {
@@ -839,7 +1219,48 @@ function canonicalizeWpsStyleDefinitions(stylesXml) {
   return output;
 }
 
-async function packWpsCompatibleDocx(doc) {
+// The bundled docx writer only supports twips. Preserve them as a fallback
+// and also supply WPS/Word with native character-based indentation.
+function addWpsMeasurements(xml,layout){
+  const index=new Map(Object.entries(manualStyles).map(([key,[id]])=>{
+    const canonical=WPS_BUILTIN_PARAGRAPH_STYLES.find(style=>style.from===id);
+    return [canonical?.to||id,key];
+  }));
+  return xml.replace(/<w:style\b[^>]*w:styleId="([^"]+)"[^>]*>[\s\S]*?<\/w:style>/g,(block,id)=>{
+    if(id==='1')block=block.replace('<w:style ','<w:style w:default="1" ');
+    const key=index.get(id);
+    if(!key)return block.replace('<w:ind w:firstLine="0"', '<w:ind w:firstLineChars="0" w:firstLine="0"');
+    const spec=layout[key]||layout.body;
+    if(spec?.spaceUnit==='line'){
+      const b=Math.round(bounded(spec.before,0,12,0)*100);
+      const a=Math.round(bounded(spec.after,0,12,0)*100);
+      block=block.replace('<w:spacing ','<w:spacing w:beforeLines="'+b+'" w:afterLines="'+a+'" ');
+    }
+    const chars=Math.round(bounded(spec?.indent,0,8,0)*100);
+    const hanging=spec?.hang??(key==='ref');
+    const toc=/^toc[1-4]$/.test(key);
+    const left=Math.round(bounded(spec?.leftChars,0,12,0)*100)+(hanging||toc?chars:0);
+    const right=Math.round(bounded(spec?.rightChars,0,12,0)*100);
+    const attrs=(left||hanging||toc?'w:leftChars="'+left+'" ':'')+
+      (hanging?'w:hangingChars="'+chars+'"':'w:firstLineChars="'+(toc?0:chars)+'"')+
+      (right?' w:rightChars="'+right+'"':'');
+    return block.replace('<w:ind ','<w:ind '+attrs+' ');
+  });
+}
+
+// The bundled writer reuses numeric bookmark IDs. Pair start/end tags
+// independently of the public names used by TOC, REF and PAGEREF.
+function uniqueBookmarkIds(xml){
+  let id=0;
+  const open=[];
+  return xml.replace(/<w:bookmark(Start|End)\b[^>]*>/g,(tag,kind)=>{
+    if(kind==='Start')open.push(++id);
+    const next=kind==='Start'?id:open.pop();
+    return next===undefined?tag:tag.replace(/\bw:id="\d+"/,'w:id="'+next+'"');
+  });
+}
+
+async function packWpsCompatibleDocx(doc,layout) {
   if (!Packer.compiler?.compile) throw new Error('DOCX样式转换组件不可用');
   const zip = Packer.compiler.compile(doc);
   const xmlPaths = Object.keys(zip.files).filter(path => path.startsWith('word/') && path.endsWith('.xml'));
@@ -847,8 +1268,23 @@ async function packWpsCompatibleDocx(doc) {
     const file = zip.file(path);
     if (!file) return;
     let xml = await file.async('string');
-    if (path === 'word/styles.xml') xml = canonicalizeWpsStyleDefinitions(xml);
+    if (path === 'word/styles.xml') {
+      xml = canonicalizeWpsStyleDefinitions(xml);
+      if(layout)xml=addWpsMeasurements(xml,layout);
+    }
     else WPS_BUILTIN_PARAGRAPH_STYLES.forEach(({ from, to }) => { xml = replaceStyleReference(xml, from, to); });
+    if(path==='word/document.xml')xml=uniqueBookmarkIds(xml);
+    if(path==='word/settings.xml'&&layout?.margins?.mirror){
+      xml=xml.replace('<w:evenAndOddHeaders','<w:mirrorMargins/><w:evenAndOddHeaders');
+    }
+    // Include built-in theme-coloured headings, link text and visited links.
+    if(!path.startsWith('word/theme/')){
+      xml=xml.replace(/<w:color\b[^>]*\/>/g,'<w:color w:val="000000"/>')
+        .replace(/<w:u\b[^>]*w:val="single"[^>]*\/>/g,'<w:u w:val="none"/>');
+      if(path==='word/styles.xml'&&!xml.includes('w:styleId="FollowedHyperlink"')){
+        xml=xml.replace('</w:styles>','<w:style w:type="character" w:styleId="FollowedHyperlink"><w:name w:val="FollowedHyperlink"/><w:rPr><w:color w:val="000000"/><w:u w:val="none"/></w:rPr></w:style></w:styles>');
+      }
+    }
     zip.file(path, xml);
   }));
   return zip.generateAsync({
@@ -864,6 +1300,11 @@ async function buildPaperDocx(input) {
   if (data.chapters.length < 1) throw new Error('论文正文不能为空');
   ACTIVE_REFERENCE_BOOKMARKS = new Map(data.references.map((_, index) => [index + 1, `Ref${index + 1}`]));
 
+  const layout=input.layout && typeof input.layout==='object' ? input.layout : null;
+  const geometry=layout?paperGeometry(layout):undefined;
+  const toc=layout?{items:[],depth:Math.round(bounded(layout.num?.levels,1,4,3))}:null;
+  const cnStyle={style:layout?'ThesisAbstractCn':'Normal'};
+  const enStyle={style:layout?'ThesisAbstractEn':'Normal'};
   const coverChildren = [
     new Paragraph({
       style: 'ThesisCoverType',
@@ -876,77 +1317,92 @@ async function buildPaperDocx(input) {
     ...(data.titleEn ? [englishTitleParagraph(data.titleEn, { cover: true })] : []),
   ];
 
+  const showEnglishTitle=data.titleEn && layout?.num?.englishTitle!=='hide';
   const frontChildren = [
     frontHeading('摘  要'),
-    ...(data.abstractCn ? abstractParagraphs(data.abstractCn) : [bodyParagraph('摘要内容待补充。')]),
-    ...(data.keywords ? [keywordParagraph(data.keywords)] : []),
-    ...(data.titleEn ? [englishTitleParagraph(data.titleEn, { pageBreakBefore: true })] : [frontHeading('Abstract', { english: true, pageBreakBefore: true })]),
-    ...(data.titleEn ? [frontHeading('Abstract', { english: true })] : []),
-    ...(data.abstractEn ? abstractParagraphs(data.abstractEn, { font: FONT_LATIN }) : [bodyParagraph('Abstract pending.', { font: FONT_LATIN })]),
-    ...(data.keywordsEn ? [keywordParagraph(data.keywordsEn, { english: true })] : []),
-    frontHeading('目  录', { pageBreakBefore: true }),
-    new TableOfContents('论文目录', { hyperlink: true, headingStyleRange: '1-3', useAppliedParagraphOutlineLevel: true }),
+    ...(data.abstractCn ? abstractParagraphs(data.abstractCn,cnStyle) : [bodyParagraph('摘要内容待补充。',cnStyle)]),
+    ...(data.keywords ? [keywordParagraph(data.keywords, { spec:layout?.cnk })] : []),
+    ...(showEnglishTitle ? [englishTitleParagraph(data.titleEn, { pageBreakBefore: true })] : [frontHeading('Abstract', { english: true, pageBreakBefore: true })]),
+    ...(showEnglishTitle ? [frontHeading('Abstract', { english: true })] : []),
+    ...(data.abstractEn ? abstractParagraphs(data.abstractEn,enStyle) : [bodyParagraph('Abstract pending.',enStyle)]),
+    ...(data.keywordsEn ? [keywordParagraph(data.keywordsEn, { english:true, spec:layout?.enk })] : []),
   ];
 
-  const bodyChildren = [];
+  const bodySections=[];
+  const landscape=String(layout?.margins?.landscape||'').slice(0,80).replaceAll('．','.').split(/[、，,\s]+/)
+    .filter(number=>/^\d+(?:\.\d+){0,3}$/.test(number));
+  function bodySection(wide){
+    if(bodySections.at(-1)?.wide!==wide){
+      const section=wide?paperGeometry(layout,true):geometry;
+      bodySections.push({wide,width:section?.width,children:[],
+        ...sectionParts(layout,section,false,data.title,{continuation:bodySections.length>0})});
+    }
+    return bodySections.at(-1);
+  }
   const credits=new Set();
+  for(const chapter of data.chapters)chapter.content=prepareCaptionLines(chapter,input.artifacts);
+  const targets=planCaptions(data.chapters,layout),used=new Set();
   data.chapters.forEach((chapter, index) => {
-    const heading = /^第\s*\d+\s*章/.test(chapter.title) ? chapter.title : `第${chapter.id}章 ${chapter.title}`;
-    bodyChildren.push(headingParagraph(heading, 1, { pageBreakBefore: index > 0 }));
-    bodyChildren.push(...contentBlocks(stripLeadingChapterHeading(chapter.content, chapter.id, chapter.title),{images:input.images,wps:input.wps,credits}));
+    const heading=chapterHeading(chapter,layout);
+    const content=stripLeadingChapterHeading(chapter.content,chapter.id,chapter.title);
+    pageSegments(content,chapter.id,landscape).forEach(({content,wide},part)=>{
+      const {children,width}=bodySection(wide);
+      if(!part)children.push(headingParagraph(heading,1,{pageBreakBefore:index>0&&children.length>0&&layout?.num?.part!=='flow',toc}));
+      children.push(...contentBlocks(content,{images:input.images,wps:input.wps,credits,toc,headingGap:layout?.num?.headingGap,
+        width,rightNumber:layout?.eq?.rightNumber,captions:{targets,used,chapter:chapter.id}}));
+    });
   });
+  const bodyChildren=(data.references.length||data.acknowledgment||credits.size)?bodySection(false).children:[];
   if (data.references.length) {
-    bodyChildren.push(headingParagraph('参考文献', 1, { pageBreakBefore: true }));
+    bodyChildren.push(headingParagraph('参考文献', 1, { pageBreakBefore: bodyChildren.length>0,toc }));
     data.references.forEach((reference, index) => bodyChildren.push(referenceParagraph(reference, index)));
   }
   if (data.acknowledgment) {
-    bodyChildren.push(headingParagraph('致  谢', 1, { pageBreakBefore: true }));
-    bodyChildren.push(bodyParagraph(data.acknowledgment));
+    bodyChildren.push(headingParagraph('致  谢', 1, { pageBreakBefore: bodyChildren.length>0,toc }));
+    if(layout)bodyChildren.push(...abstractParagraphs(data.acknowledgment,{style:'ThesisAcknowledgment'}));
+    else bodyChildren.push(bodyParagraph(data.acknowledgment));
   }
 
   if(credits.size){
-    bodyChildren.push(headingParagraph('图片来源与许可',1,{pageBreakBefore:true}));
-    for(const entry of credits)bodyChildren.push(bodyParagraph(entry));
+    bodyChildren.push(headingParagraph('图片来源与许可',1,{pageBreakBefore:bodyChildren.length>0,toc}));
+    for(const entry of credits)bodyChildren.push(bodyParagraph(entry,{captions:{targets}}));
   }
+  // The table of contents may require a blank footer while abstracts use Roman numerals.
+  const separateContents=layout?.header?.hideTocNumber && layout.header.front!=='hide';
+  const contentsChildren=[
+    frontHeading('目  录',{pageBreakBefore:!separateContents,style:layout?'ThesisContentsHeading':undefined}),
+    contentsField(toc),
+    ...(layout?.num?.figureList?captionIndex(targets,'图'):[]),
+    ...(layout?.num?.tableList?captionIndex(targets,'表'):[]),
+  ];
+  if(!separateContents)frontChildren.push(...contentsChildren);
   const doc = new Document({
     creator: '单片机方案与论文工作台',
     lastModifiedBy: '单片机方案与论文工作台',
     title: data.title,
     subject: '本科毕业设计（论文）',
     description: '按本科论文通用版式生成的可编辑 DOCX 文档',
-    styles: documentStyles(),
+    styles: paperStyles(layout,geometry?.width),
     numbering: numberingConfig(),
+    evenAndOddHeaderAndFooters:Boolean(layout?.header?.evenOdd),
     features: { updateFields: true },
     sections: [
       {
         properties: {
           type: SectionType.NEXT_PAGE,
           verticalAlign: VerticalAlignSection.CENTER,
-          page: pageSetup(),
+          page: pageSetup({geometry}),
+          ...(layout?{grid:{type:DocumentGridType.DEFAULT}}:{}),
         },
         children: coverChildren,
       },
-      {
-        properties: {
-          type: SectionType.NEXT_PAGE,
-          page: pageSetup({ pageNumbers: { start: 1, formatType: NumberFormat.LOWER_ROMAN } }),
-        },
-        footers: { default: pageNumberFooter() },
-        children: frontChildren,
-      },
-      {
-        properties: {
-          type: SectionType.NEXT_PAGE,
-          page: pageSetup({ pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } }),
-          grid: { linePitch: BODY_LINE, charSpace: 0 },
-        },
-        footers: { default: pageNumberFooter() },
-        children: bodyChildren,
-      },
+      {...sectionParts(layout,geometry,true,data.title),children:frontChildren},
+      ...(separateContents?[{...sectionParts(layout,geometry,true,data.title,{unpaged:true}),children:contentsChildren}]:[]),
+      ...bodySections,
     ],
   });
   try {
-    return await packWpsCompatibleDocx(doc);
+    return await packWpsCompatibleDocx(doc,layout);
   } finally {
     ACTIVE_REFERENCE_BOOKMARKS = null;
   }

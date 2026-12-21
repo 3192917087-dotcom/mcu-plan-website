@@ -1,3 +1,4 @@
+import { privateSafeMessages } from './program-reader.js?v=20261222-3';
 // Provider-specific request policy. Keep credentials inside the browser; never persist them here.
 export function resolveAiProfile(config = {}, reasoning = false) {
   const model = String(reasoning ? config.reasoningModel || config.chatModel : config.chatModel || '');
@@ -33,7 +34,9 @@ export function requestPolicy(config, options = {}) {
   const deepseek = profile.id === 'deepseek';
   const longText = !options.jsonMode && ['chapter', 'repair'].includes(task);
   const high = ['brief', 'hardware', 'outline', 'audit'].includes(task);
-  const reasoningReserve = high ? 8192 : 4096;
+  // Long audits can finish reasoning before emitting any JSON. Reserve enough
+  // room on the first call to avoid paying for the same review twice.
+  const reasoningReserve = deepseek && task === 'audit' ? 24576 : high ? 8192 : 4096;
   const timeoutMs = kimi
     ? ({ connection: 45000, motivation: 45000, chapter: 300000, audit: 240000, brief: 240000 }[task] || 180000)
     : Number(options.timeoutMs) || (deepseek && longText ? 360000 : options.reasoning ? 240000 : 180000);
@@ -229,7 +232,7 @@ export async function requestAi(config, messages, options = {}, dependencies = {
       await onProgress({ phase: attempt ? (continued ? 'continuing' : 'retrying') : 'connecting', text: prefix, attempt, profile: policy.id });
       const response = await fetchRequest(config.apiUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-        body: JSON.stringify(payload), signal: controller.signal,
+        body: JSON.stringify({ ...payload, messages: privateSafeMessages(payload.messages) }), signal: controller.signal,
       });
       resetIdle();
       if (!response.ok) {

@@ -5,9 +5,45 @@ export function shouldReadProgram(file){
   const name=file.webkitRelativePath||file.path||file.name||'';
   return !generated.test(name)&& !/(^|\/)(?:\.env(?:\..*)?|credentials|secrets?|private[-_]key)\b/i.test(name);
 }
+const privateName = /(?:pwd|passw(?:or)?d|passphrase|wifi[_-]?pass|token|secret|auth[_-]?key|api[_-]?key|access[_-]?key|ssid|psk|mqtt[_-]?pass|^pass$|密码|口令)/i;
 export function maskSecrets(value) {
-  return String(value||'').replace(/((?:[A-Z0-9_]*(?:pwd|password|passphrase|token|secret|authkey|api[_-]?key|wifi[_-]?pass|access[_-]?key|ssid)[A-Z0-9_]*)["']?(?:\[\])?\s*(?:[:=]\s*|\s+))(["'])(.*?)\2/gi, '$1$2[已隐藏]$2')
-    .replace(/(?:sk-|AIza)[\w-]{16,}/g,'[已隐藏]');
+  // Redact before sampling. In particular, a C string may contain escaped quotes,
+  // line continuations or an inline AT command, even without a named password.
+  return String(value??'')
+    .replace(/\bAT\+(CWJAP|CWSAP|MQTTUSERCFG|MQTTPASSWORD|MQTTCONNCFG)(?:_CUR|_DEF)?\s*=\s*(?:[^\r\n\\]|\\(?:\r?\n|[^\r\n]))*/gi,'AT+$1=[已隐藏]')
+    .replace(/\b((?:WiFi|wifiMulti)\.(?:begin|softAP|addAP)|esp_wifi_connect|connectWifi|wifi_connect)\s*\([^)]*\)/gi,'$1([已隐藏])')
+    .replace(/\b((?:strcpy|strncpy|sprintf|snprintf|memcpy)\s*\(\s*([\w.>[\]-]+)\s*,)[^;]*/gi,
+      (all,prefix,name)=>privateName.test(name)?prefix+' "[已隐藏]")':all)
+    .replace(/((?:\b(?=[\w-]{0,96}(?:pwd|pass|token|secret|auth[_-]?key|api[_-]?key|access[_-]?key|ssid|psk))[\w-]+|密码|口令)["']?(?:[ \t]*\[[^\]\r\n]*\])*[ \t]*(?:(?:[:=])[ \t\r\n]*|[ \t]+))((?:(?:u8|[LuU])?"(?:\\[\s\S]|[^"\\\n])*"(?:[ \t]*\\?\r?\n?[ \t]*(?="))?)+|'(?:\\[\s\S]|[^'\\\n])*'|\{[^{}]{1,4096}\}|[^\s,;(){}\[\]"'=]+)/gi,
+      (all,prefix,raw)=>{
+        const name=prefix.split(/["'\s\[:=]/)[0];
+        if(!privateName.test(name) || (!/[:=]/.test(prefix) && !/^["']/.test(raw) && !/^[A-Z0-9_]+$/.test(name)))return all;
+        return prefix+'"[已隐藏]"';
+      })
+    .replace(/\b(?:sk-|AIza)[\w-]{16,}/g,'[已隐藏]')
+    .replace(/\bBearer[ \t]+[\w./+~=-]{8,}/gi,'Bearer [已隐藏]');
+}
+
+// Last check for historic project data, pasted notes, analysis and retries.
+// Parse JSON content first, otherwise escaped quotes hide strings from the scanner.
+export function privateSafeMessages(messages) {
+  return messages.map(message=>{
+    if(typeof message.content!=='string')return message;
+    const value=message.content;
+    if (/^\s*[\[{]/.test(value)) {
+      try {
+        let changed=false;
+        const data=JSON.parse(value,(key,v)=>{
+          if(typeof v!=='string')return v;
+          const safe=/^(?:password|pwd|passphrase|api_?key|ssid|wifi_?pass|access_token|secret|psk)$/i.test(key)?'[已隐藏]':maskSecrets(v);
+          if(safe!==v)changed=true;
+          return safe;
+        });
+        return changed?{...message,content:JSON.stringify(data)}:message;
+      } catch { /* ordinary prose starting with a bracket */ }
+    }
+    return {...message,content:maskSecrets(value)};
+  });
 }
 // Strip comments before ranking or sampling, so a cut cannot expose part of a block comment.
 // The project keeps the original source. Strings, preprocessor directives and operands survive.

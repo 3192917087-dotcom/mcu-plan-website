@@ -1,12 +1,13 @@
 import { shapeOutline, writingFocus, chooseStructure, chapterTitles } from './paper-structures.js?v=20261217-3';
 export { structureFor } from './paper-structures.js?v=20261217-3';
-import { needsSupplyFigure } from './power-policy.js?v=20261215-1';
+import { needsSupplyFigure } from './power-policy.js?v=20261222-3';
 export { factsForWriting };
 import {resolveModels} from './hardware-models.js?v=20261221-4';
-import {extractProgram} from './program-reader.js?v=20261214-1';
-import { devicePlanGroups, matchesDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261217-1';
-import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261217-3';
-import { planDeviceSelection } from './selection-policy.js?v=20261217-3';
+import {extractProgram} from './program-reader.js?v=20261222-3';
+import { devicePlanGroups, mappedDevice, factsForWriting, functionPlanRecords } from './paper-preflight.js?v=20261222-3';
+import { isControllerDevice } from './hardware-signals.js?v=20261222-3';
+import { parseReferenceOutline, findOutlineSection, chapterRoles, hasChapterRole, findRoleChapter, selectionChapter, scopeRoleChapter, SELECTION_HEADING, activeChapterRecords, effectiveReferenceText, pcbDesignPolicy, ensurePcbOutline, PCB_HEADING, chapterReferenceContract } from './outline-policy.js?v=20261222-3';
+import { planDeviceSelection } from './selection-policy.js?v=20261222-3';
 export { planDeviceSelection };
 
 export const CHAPTER_TARGETS = Object.freeze({
@@ -84,9 +85,14 @@ export function assignChapterTargets(chapters=[], targetBodyChars=DEFAULT_BODY_C
 
 function deviceCategory(device) {
   const text=deviceDescription(device);
-  if (/主控|单片机|微控制器|^(STM32|STC\d|AT89|ESP32|Arduino)/i.test(text)) return 'controller';
-  if (/电源|稳压|供电|降压|升压/.test(text)) return 'power';
-  if (/晶振|复位|下载|调试接口/.test(text)) return 'controller';
+  const model=modelName(device);
+  if (isControllerDevice(device)) return 'controller';
+  if (/ADC083|模数转换|HX711|DHT\d|温湿度|土壤|光敏|传感器|TCRT5000/i.test(model)) return 'sensor';
+  if (/OLED|LCD|显示|数码管|按键|键盘|触摸|按钮|旋钮/i.test(model)) return 'interaction';
+  if (/蜂鸣|报警|指示灯|LED\b/i.test(model)) return 'alarm';
+  if (/继电器|舵机|电机|风扇|水泵|阀|加热/.test(model)) return 'actuator';
+  if (/电源|稳压|供电|降压|升压/.test(model)) return 'power';
+  if (/晶振|复位|下载|调试接口/.test(model)) return 'controller';
   if (/OLED|LCD|显示|数码管|按键|键盘|触摸|按钮|旋钮/i.test(text)) return 'interaction';
   if (/Wi-?Fi|ESP-?0[1-9]|ESP8266|HC-?05|蓝牙|通信|LoRa|GSM|NB-IoT|无线/i.test(text)) return 'communication';
   if (/蜂鸣|报警|指示灯|^LED\b/i.test(text)) return 'alarm';
@@ -110,7 +116,14 @@ function hardwareTopics(devices) {
 
 export function hasTestRecords(value='') {
   const text=String(value || '').trim();
-  return Boolean(text) && !/^(?:无|暂无|没有|未测|未提供|未进行|未做|尚未|缺少)(?:相关|实际|实测|真实|任何|具体)?(?:测试|测量|实测)?(?:数据|记录|结果)?[。 ]*$/.test(text);
+  if(!text || /^(?:无|暂无|没有|没测|未测|未提供|未进行|未做|尚未|缺少)(?:相关|实际|实测|真实|任何|具体)?(?:测试|测量|实测)?(?:数据|记录|结果)?[。！ ]*$/.test(text))return false;
+  if(/(?:未做|未进行|尚未|没有|暂无|缺少|无)(?:提供|任何|真实|实际)?(?:测试|测量|实测)(?:数据|记录|结果)?|(?:模拟|假设|编造|生成)(?:测试|实验)?数据|仅供参考|没有测过/.test(text) &&
+    !/(?:实际观察|现场记录|测得|实测为|实际响应)[：:\s\d]/.test(text))return false;
+  return !/^(?:预计|期望|预期|计划|拟进行|验证方案|测试要求|测试计划|按方案|自行编写|根据功能|请生成)/.test(text);
+}
+
+export function unsupportedTestClaim(text='') {
+  return /(?:实测(?:结果|表明|得到|为)|测得.{0,10}\d|(?:成功率|通过率|准确率|丢包率)[^\n。]{0,8}\d+(?:\.\d+)?\s*[%％]|实测值[^\n]*\||(?:测试|实验|实测|试验)(?:结果)?(?:均)?(?:表明|证明|显示)|(?:均已|全部|均|顺利)通过(?:了)?(?:功能|系统|实际|各项)?测试|[|]\s*(?:通过|测试合格|符合预期)\s*[|]|(?:实验|测试)中.{0,10}良好|(?:test|experimental) results (?:show|demonstrate|indicate)|all tests (?:were )?passed)/i.test(String(text));
 }
 
 export function buildProjectOutline({structureId, title='', controller='', devices=[], functions=[], fixedFacts=[], materials={}, targetBodyChars=DEFAULT_BODY_CHARS}={}) {
@@ -343,15 +356,14 @@ function routeArtifact(outline, artifact, devices) {
   return {...artifact,chapterId:ranked[0].chapter.id,sectionId:ranked[0].sectionId};
 }
 
-export function buildArtifactPlan({ outline = [], devices = [], functions = [], mappings = [], fixedFacts = [], materials = {}, targetBodyChars, referenceText = '', selection = null } = {}) {
+export function buildArtifactPlan({ outline = [], controller = '', devices = [], functions = [], mappings = [], fixedFacts = [], materials = {}, targetBodyChars, referenceText = '', selection = null } = {}) {
   const overall = findChapter(outline, 'overall');
   const hardware = findChapter(outline, 'hardware');
   const software = findChapter(outline, 'software');
   const test = findChapter(outline, 'test');
   const distinctFunctions = uniqueFunctions(functions).map(functionRecord);
   const artifacts = [];
-  const controllerDevice = devices.find(device => /主控|单片机/.test(`${device.role || ''} ${device.model || ''}`));
-  const controllerName = modelName(controllerDevice) || modelName(devices.find(device => /STM32|STC|AT89|ESP32|Arduino/i.test(modelName(device))));
+  const controllerName = controller || modelName(devices.find(device => isControllerDevice(device)));
   const uniqueDevices = devicePlanGroups(devices, controllerName);
   const selectionPlan = selection || planDeviceSelection({devices,controller:controllerName,functions,targetBodyChars:targetBodyChars || outline.reduce((sum,c) => sum + Number(c.targetCharacters || 0),0),referenceText});
   const selectedChapter = selectionChapter(outline);
@@ -370,12 +382,13 @@ export function buildArtifactPlan({ outline = [], devices = [], functions = [], 
     const pcbChapter=outline.find(chapter=>(chapter.sections || []).some(section=>PCB_HEADING.test(section)));
     const pcbPolicy=pcbDesignPolicy({fixedFacts},materials);
     if(pcbChapter && pcbPolicy.enabled) artifacts.push(makeArtifact('circuit',pcbChapter,'PCB布局与布线图',`只保留“此处插入PCB布局与布线图”的独立提示；使用${pcbPolicy.tool}，按实际器件、供电和接口说明布局、走线及电气检查。默认主控开发板安装于承载或接口板，不能编造裸芯片自制主控、PCB层数、板材、板尺寸、生产订单或已经测量的阻抗。`,'',{sectionId:findOutlineSection(pcbChapter,[PCB_HEADING]),reason:'落实PCB电路板设计要求，区别于系统框架图和各模块原理图'}));
+    const assigned = mappings.map(mapping=>[mapping,mappedDevice(mapping,uniqueDevices)]);
     uniqueDevices.forEach(device => {
-      const name = device.model || device.name;
+      const name = (device.model || device.name)+(device.channel ? '（'+device.channel+'）' : '');
       const sectionId = deviceOutlineSection(hardware, device);
       const title = deviceCategory(device)==='controller' && !/晶振|复位|下载/.test(name) ? `${name}最小系统电路图` : `${name}接口电路图`;
       artifacts.push(makeArtifact('circuit', hardware, title, `只保留“此处插入${title}”的简短独立提示，不写绘制步骤；正文负责说明已确认引脚、供电、共地和实际的上拉或驱动关系。`, '', { sectionId, sourceFactIds: device.sourceFactIds, reason: '对应说明该器件与主控的实际电气连接' }));
-      const deviceMappings = mappings.filter(mapping => (!mapping.boardId || !device.boardId || mapping.boardId === device.boardId) && matchesDevice(mapping.device, device));
+      const deviceMappings = assigned.filter(([,target])=>target===device).map(([mapping])=>mapping);
       if (deviceMappings.length) {
         const confirmedPins = deviceMappings.map(mapping => `${mapping.signal || '信号'}=${mapping.pin || '待确认'}`).join('，');
         artifacts.push(makeArtifact('pin-table', hardware, `${name}引脚连接关系表`, `紧跟在${name}接口电路说明处，按“外设信号、主控引脚、连接说明”生成该器件专用三线表，不设置“信号方向”列，不与其他器件合并。只写已确认映射：${confirmedPins}；最多5列、8行数据。`, '', { sectionId, sourceFactIds: device.sourceFactIds, reason: `就近核对${name}的已确认引脚，避免硬件章节出现超长总表` }));
@@ -468,7 +481,9 @@ export function buildSchemeMessages({ title, requirements, functionCount, prefer
     needs.alarm && '桌面仅通过按键调低再恢复报警阈值演示，DO 型用测试键。严禁引入任何烟源、打火机或可燃气，不能用手、白卡靠近气敏探头。声光报警写成一项，异常消失后才解除。',
     needs.fan && '只做单向风扇调速，优先低压有刷直流小电机配扇叶和适配驱动，开关、调档、定时停止即可。禁止自行加入正反转或测速。手势与按键在手动模式生效。',
     needs.bin && '开盖时用白卡贴近模拟靠近，移开才延时关盖，期间再次靠近取消关盖。测距探头从桶顶向下，垃圾越多距离越小，小于距离阈值后提示满溢。按键只消音并保留屏幕上的满溢提示，清空后恢复。开盖关盖的同一逻辑只写一条。',
-    needs.feeding && '称重定量与缺粮提醒同时需要时，仅称粮仓。按出粮前后减重判断投喂量，余重不足提醒，超时无减重立即停机并提醒检查。禁止一套秤同时测两个位置。',
+    needs.feeding && '称重时固定一个测量位置。粮仓称重以投喂开始重量减去当前重量作为出粮量，差值达到目标立即关闸，超时无减重停机提醒。食盆称重则按增重判断。余粮提醒需要测粮仓。一套秤不可同时测两个位置。',
+    needs.offlineLocal && '必须在一项功能中明确写出断网后保留的本地操作和自动控制，不要把联网成功当作本地系统运行条件。',
+    '逐条覆盖用户明确要求，不以单纯显示已有输出凑功能条数。手动、遥控、自动控制同一个执行器时，明确停机优先和恢复方式。按键数量要与操作对应，可复用短按和长按。低于下限报警时应将下限调高至当前值以上触发，高于上限报警时反向调整。',
     needs.watering && '按土壤湿度下限启动、上限停止浇水，手动控制写清退出方式。光照只作监测，不另加与前述规则冲突的启动条件。',
     needs.fillTank && '低于下限开泵补水，到上限停泵。手动模式也要执行上限保护，操作停止后需明确何时允许再启动。使用真实水位模块，勿用电位器代替。',
     needs.manualPump && '必须写清手动启停。按键切换手动和自动模式，若用设置键、加键、减键设置上下限，清单写按键 ×3，可在非设置状态复用加键切换模式，手动模式复用减键按一次开泵、再按一次停泵，保持停泵直到再次手动启动或切回自动。仅用于水箱补水时，达到上限强制停泵且禁止开泵。',
@@ -671,6 +686,65 @@ export function referenceWritingPolicy(project,chapter) {
     paperOrganization:hasChapterRole(chapter,'introduction') ? {chapterCount:(paper.outline || []).length,chapters:(paper.outline || []).map(item=>({id:item.id,title:item.title})),instruction:'论文组织结构必须逐章写全此目录，不能省略最后结论章'} : null};
 }
 
+// Use the same spacing allowance for initial writing, repair and local checks.
+// At 450 characters with nine exhibits a fixed 80-character gap is impossible.
+// Short control conditions are often more important to a test case than long
+// descriptive paragraphs. Read only the current revision's software chapter.
+export function controlNotesForTest(project, chapter) {
+  if (!hasChapterRole(chapter,'test')) return undefined;
+  const paper=project?.paper;
+  const notes=new Set();
+  for(const item of activeChapterRecords(paper)) {
+    if (!hasChapterRole(item,'software') || item.inputRevision!==project.factRevision || item.status!=='complete') continue;
+    const text=String(item.content||'').replace(/【非正文[^\n]*】[\s\S]*?【非正文结束】/g,'\n').replace(/```[\s\S]*?```/g,'\n');
+    for(const raw of text.split(/[\n。！？]/)) {
+      const line=raw.trim();
+      if(!line || /^(?:[|#【]|[图表]\s*\d|\d+[.．]\d)/.test(line)) continue;
+      if(!/短按|长按|双击|无效|超时|失效|异常|故障|断开|断网|恢复|重连|保持|保留上|切换|优先|手动|自动模式|上下限|阈值|低于|高于|等于|回差|掉电|复位|禁止|退出/.test(line))continue;
+      if(line.length<=240)notes.add(line);
+    }
+  }
+  if(!notes.size)return undefined;
+  return {use:'对照软件章的设计条件写测试步骤、表格判据和预期响应，保留模式、触发动作与异常分支。采集无效、链路中断等已有处理方法的异常，分别在对应功能表中给出触发方法和具体的预期响应，不能只写正常工况。设计条件不证明已经实测。程序和已确认资料优先，冲突时说明验证边界，不自行增加新行为。',conditions:[...notes].slice(0,30)};
+}
+
+// Verify only explicit design behavior. Never infer an observed result from it.
+export function testContextIssues(project, chapter, content) {
+  if(!hasChapterRole(chapter,'test'))return [];
+  const notes=controlNotesForTest(project,chapter)?.conditions || [];
+  const rows=String(content||'').split('\n').filter(line=>/^\s*\|.*\|\s*$/.test(line));
+  const invalid=/无效|异常|断开|拔出|失效|越界|超范围|超出范围|断线|故障|读取失败|超时/;
+  const held=/(?:保留|维持|沿用|保持|显示|使用|冻结|沿袭|回退到).{0,9}(?:上次|最近|前一次|上一[次帧个周期]|最后一次|原有|原来|原显示)|(?:显示值|原值|上次有效值).{0,5}(?:不变|保持)/;
+  const issues=[];
+  if(notes.some(s=>invalid.test(s)&&held.test(s)&&!/(?:不再|不能|禁止|不应|不得|不)(?:保留|维持|保持|显示|使用|沿用)|未明确|尚未确定|是否保留/.test(s))
+     && !rows.some(s=>invalid.test(s)&&held.test(s))) {
+    issues.push('软件章涉及输入异常时保留上次值。对照原文，在对应采集测试表增加一行异常输入、操作和预期显示，写清保留哪个值。若有实际记录，另列观察结果，差异不得抹去。');
+  }
+  if(notes.some(s=>/(?:断网|离线|断连|通信中断|网络中断|网络断开).{0,24}(?:继续|不影响|仍能|独立运行|仍可)/.test(s))
+     && !rows.some(s=>/断网|离线|断连|中断|断开|掉线/.test(s)&&/本地|独立|自动控制|继续|仍然|仍可/.test(s))) {
+    issues.push('按软件章约定在联网功能测试表核对断开网络后仍可运行的本地功能，区分预期与实测。');
+  }
+  if(!hasTestRecords(project.paper?.materials?.testInfo) && /(?:未提供|资料中没有)(?:原理图|源程序|程序文件|实测数据|测试记录)|不填写实测数值/.test(content)) {
+    issues.push('交代测试范围与限制，用验证步骤和判据组织内容，去掉“不填写实测数值”等写作说明。缺乏实测的项目只能写验证方法与预期响应。');
+  }
+  return issues;
+}
+
+export function proseBudget(chapter={}, artifacts=[]) {
+  const target = Math.max(150,Number(chapter.targetCharacters)||3200);
+  const visuals = artifacts.filter(a=>String(a.chapterId)===String(chapter.id) && a.type!=='formula').length;
+  const sections = (chapter.sections||[]).length;
+  const share = Math.round(target/Math.max(2,visuals+Math.ceil(sections*.6)));
+  const compact = share<115 || target<800;
+  const gap = Math.max(18,Math.min(80,Math.floor(share*.58)));
+  const paragraph = compact ? Math.max(22,Math.round(share*.68))+'至'+Math.max(42,Math.min(120,Math.round(share*1.28))) : '120至300';
+  const instruction = '本章正文目标约'+target+'字，不计标题、表格内容、图位、代码和题注。'+
+    (compact ? '按短稿写，每段约'+paragraph+'字。优先把参数、候选差异、引脚和现象放入表中，正文只交代取舍与因果。图表间用至少'+gap+'字进行具体分析和衔接。' :
+     '按需要分段，用相关的设计依据、控制逻辑和适用限制展开。')+
+    '没有资料的细节不补造。不得删掉规定小节、引用、图表或真实限制来压缩篇幅。';
+  return {target,compact,gap,paragraph,instruction};
+}
+
 export function buildChapterMessages({ project, chapter, outline, artifacts, completedDigest }) {
   const chapterArtifacts = artifacts.filter(item => item.chapterId === chapter.id);
   const baseTarget = CHAPTER_TARGETS[chapter.kind] || 3200;
@@ -690,7 +764,8 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
   const facts = factsForWriting(project.paper.factSheet);
   const modelResolution=resolveModels(project.paper.materials,project.paper.modelChanges);
   const selection = planDeviceSelection({...facts,targetBodyChars:project.paper.materials.targetBodyChars || DEFAULT_BODY_CHARS,referenceText:effectiveReferenceText(project.paper.materials)});
-  const systemPrompt = `你是单片机方向本科毕业论文写作者。写作水平符合普通本科生，内容具体、自然、严谨，背景只写与本课题直接相关的实际问题和约束。不要输出解释、写作计划或质量自评，直接输出本章正文。
+  const budget=proseBudget({...chapter,targetCharacters:target},chapterArtifacts);
+  const systemPrompt = `你是单片机方向本科毕业论文写作者。写作水平符合普通本科生，内容具体、自然、严谨，背景只写与本课题直接相关的实际问题和约束。不要输出解释、写作计划或质量自评，直接输出本章正文。${budget.instruction}
 
 仅采用referenceContract中与当前小节相符的内容方向，绝不改变固定六章、标题或功能。字数增加时补充设计依据、分支条件、接口约束和验证细节，不增减标题。按writingFocus组织当前章节的论证，优先写本项目实际功能、可追溯的设计决策及依据。目录和事实优先，不加入其他课题的内容。
 通用铁律：
@@ -701,14 +776,14 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
 3. 标题必须单独成行且不使用Markdown井号。二级标题严格写成“x.x 标题”，三级标题严格写成“x.x.x 标题”。必须完整保留requiredSections给出的标题并按顺序写作；不得自行增加三级标题。三级标题只承担目录已经确认的分类，不按每个器件、功能或测试项目继续细拆，同类内容在同一标题下用自然段组织。
 4. 不插入源代码，不用具体函数名作为主体介绍。
 5. 以chapterArtifacts为唯一图表清单，器件型号与功能名、英文与中文别名共用同一图位（例如ESP-01S与WiFi模块）。同一图位只写一组标记与一个中文题注，禁止另写“此处插入”、Insert或Figure等重复提示。每个chapterArtifacts项目都必须在对应内容之后出现，不能遗漏。chapterArtifacts中的每张图、每张表和每个公式都已给出唯一编号；图前实质正文中必须恰好出现一次“如图x-x所示”，表前实质正文中必须恰好出现一次“如表x-x所示”，公式前实质正文中必须恰好出现一次“如式（x-x）所示”，均需融入完整分析句，禁止单独成段、漏写、重复引用或自行改号。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”，下一行写“【非正文结束】”，再下一段单独写题注“图x-x 图名”；不得添加拍摄、取景、构图、绘制步骤或冗长标注说明。框架图、软件结构图、程序流程图和通信时序图使用“【非正文·Mermaid图：图x-x 图名】”包住第7条规定的Mermaid代码，在“【非正文结束】”后单独写同号题注。硬件电路小节不重复生成总体结构图，合章时仍按各小节职责和图表清单写作。comparison-table、pin-table和test-table必须直接生成可用的Markdown表格，表题严格写成“表x-x 表名”；每个pin-table只写一个器件，使用“外设信号、主控引脚、连接说明”三列，禁止“信号方向”列。formula必须把公式独占一行并在行末写“（x-x）”，随后解释变量、单位、参数来源和用途。所有非正文提示、题注、表题和公式前后各空一行，绝不能接在正文句末。
-5.1 任意两项视觉内容之间都必须有至少一个不少于80字的实质正文段落。图与图、图与表、表与图、表与表均不得连续出现；中间段落需要分析前一项内容并自然引出后一项，不能只写“如下图/表所示”等过渡句。不同章节不得复用相同的图位标题、Mermaid代码、表格标题或图表说明；器件图片必须放在对应器件选型小节的正文分析之后，不能集中放在章节末尾或放到其他器件小节。
+5.1 任意两项视觉内容之间都必须有至少一个不少于${budget.gap}字的实质正文段落。图与图、图与表、表与图、表与表均不得连续出现；中间段落需要分析前一项内容并自然引出后一项，不能只写“如下图/表所示”等过渡句。不同章节不得复用相同的图位标题、Mermaid代码、表格标题或图表说明；器件图片必须放在对应器件选型小节的正文分析之后，不能集中放在章节末尾或放到其他器件小节。
 6. 系统总体功能框架图只在总体方案章节出现一次，使用硬件组成、数据方向和控制方向说明系统；硬件设计章节只用电路图和分器件引脚表表达硬件，不再生成同义结构图。软件设计章节的系统软件功能模块图只写程序任务划分与调用层级，不逐个罗列硬件器件和型号，不得照搬总体方案章节框架图的主要节点或连接关系。如果两张图只是更换标题而节点与连线基本相同，必须重画软件图。
 7. 框架图、结构图、流程图和时序图固定使用独占一行的“【非正文·Mermaid图：图x-x 图名】”，下一行用三个反引号加mermaid开启代码围栏，末尾关闭代码围栏，再单独写“【非正文结束】”和题注“图x-x 图名”。系统总体功能框架图使用flowchart LR，系统软件功能模块图使用flowchart TD，均控制在9个节点以内。程序流程图必须使用flowchart TD，起点写成A([开始])，终点使用唯一的“([结束])”节点；主程序流程图表达系统调度，核心功能流程图按共享判断链覆盖一组相关功能，驱动的固定读写步骤优先用正文或一张代表性时序图说明，不能同时生成内容相近的驱动流程图和功能逻辑流程图。主干自上而下，分支在1至2步内汇合，主流程6至9个节点、核心功能5至9个节点，最多2个判断节点，判断分支只用“是/否”等短标签。每个节点使用4至12字短句，不画交叉回线、多个结束节点或无出口分支。通信或严格时序图必须使用flowchart LR，让时间从左向右横向推进，包含开始、发起、应答、数据传输、异常或超时处理和唯一结束节点，禁止使用sequenceDiagram或flowchart TD画成纵向时序。所有Mermaid图禁止subgraph、style、classDef、HTML标签、重复节点和无意义堆叠。
 8. 时序图只用于确有通信或严格时序的功能，必须横向绘制。公式只用于真实计算，必须解释变量、单位、参数来源和用途。
 9. 表格使用标准Markdown表格，表题“表x-x 表名”单独一行并放在表格之前。每张表最多5列、10行数据；内容较多时必须主动按功能、模块或测试项目拆成多张表，并为每张表补一段承接分析，绝不能输出超长表格后再依赖导出端截断。表格前后必须有实质分析，不能让两张表连续出现。导出端会统一转换为三线表，不要在表格中模拟竖线装饰或合并单元格。
 10. 不得虚构型号、引脚、出版信息、性能数据或测量结论。只根据testInfo报告实测结果，其余写功能验证方法与预期响应。摘要和总结也要遵守这一要求。
-11. 正文必须按论点自然分段，每段只承担一个主要观点，通常控制在120至300个中文字符，单段不得超过380个中文字符；内容转入新的器件、依据、步骤、条件、现象或结论时必须另起一段。段落之间使用一个空行分隔，不得把整节内容写成一块，也不得把每句话机械拆成一段。避免连续重复总结；“本文”“本系统”“该系统”等开头不得机械重复。禁止同义改写前文、重复介绍器件作用、重复解释同一连接或在测试章重述程序流程。
-12. 依据powerNotes说明整机输入。默认的外部 5V 是设计约定，不能据此认定每个芯片都接5V，也不能推断USB接口、稳压电路或实测结果。图表计划没有独立电源图时用文字说明供电，不追加插图提示。inputWarnings是复核提醒，不能作为已确认依据。缺少或有冲突的引脚仅说明接口作用和信号方向，不补写具体脚号，未识别出的板卡不作推断。元件参数以方案与原理图为准，不虚构供电方式、上拉电阻值和屏幕尺寸。按pcbPolicy说明实际设计，不能编造层数、尺寸或生产测试结果。
+11. 正文必须按论点自然分段，每段只承担一个主要观点，通常控制在${budget.paragraph}个中文字符，单段不得超过380个中文字符；内容转入新的器件、依据、步骤、条件、现象或结论时必须另起一段。段落之间使用一个空行分隔，不得把整节内容写成一块，也不得把每句话机械拆成一段。避免连续重复总结；“本文”“本系统”“该系统”等开头不得机械重复。禁止同义改写前文、重复介绍器件作用、重复解释同一连接或在测试章重述程序流程。
+12. 依据powerNotes说明整机输入。设计输入已由powerNotes确定时，写明设计取值，不能沿用旧摘要或写作提要中“整机输入未明确”的说法。不写“资料未提供”“请核对实物”等编辑提示。没有记录的操作写成验证方法。标定常数、接口参数未给定时说明其确定方法。控制流程中的每个按键需明确模式和长短按，程序、图示与测试保持一致，式中变量解释必须在下一节标题前完成。默认的外部 5V 是设计约定，不能据此认定每个芯片都接5V，也不能推断USB接口、稳压电路或实测结果。图表计划没有独立电源图时用文字说明供电，不追加插图提示。inputWarnings是复核提醒，不能作为已确认依据。缺少或有冲突的引脚仅说明接口作用和信号方向，不补写具体脚号，未识别出的板卡不作推断。元件参数以方案与原理图为准，不虚构供电方式、上拉电阻值和屏幕尺寸。按pcbPolicy说明实际设计，不能编造层数、尺寸或生产测试结果。
 13. 目标有效正文约${target}个中文字符，标题、表格、图位、Mermaid代码和非正文说明不计入有效正文。各章应控制在目标值上下约10%内，信息已经完整时不要继续堆叠背景套话、重复总结或图表来超量扩写。`;
   const userPayload = {
     title: project.title,
@@ -742,14 +817,23 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
       : hasChapterRole(chapter, 'introduction')
         ? '用户关闭或未提供参考文献，本章不得出现引用编号、具名文献综述或文末参考文献条目。国内外现状只做不带具体作者和文献编号的概括分析。'
       : '本章不得出现参考文献编号、作者文献综述或新增文献。',
+    softwareTestContext: controlNotesForTest(project,chapter),
     completedChapterDigest: completedDigest || '还没有已完成的章节',
     output: '只输出本章正文；完整保留requiredSections中的二级和三级标题并按顺序展开，不得删减项目自适应目录；不要重复输出“第x章 章名”一级标题，不要使用#号。',
   };
   return [
     { role: 'system', content: systemPrompt },
-    { role: 'system', content: '补充执行规则：选型所在小节仅为选型清单中的关键器件分别生成专用对比表，不得把所有器件塞进一个总表；硬件设计章节每个器件的电路图提示和引脚表之间必须先写一段不少于80字的接口与连接分析；测试章节只写功能验证方法、判定标准和有记录支持的结果，不生成公式，公式只放在软件设计章节；同型号多路继电器按被控对象分别写作，不能因为型号相同而合并功能、引脚或测试。' },
+    { role: 'system', content: '补充执行规则：选型所在小节仅为选型清单中的关键器件分别生成专用对比表，不得把所有器件塞进一个总表；硬件设计章节每个器件的电路图提示和引脚表之间必须先写一段不少于'+budget.gap+'字的接口与连接分析；测试章节只写功能验证方法、判定标准和有记录支持的结果，不生成公式，公式只放在软件设计章节；同型号多路继电器按被控对象分别写作，不能因为型号相同而合并功能、引脚或测试。' },
     { role: 'user', content: JSON.stringify(userPayload, null, 2) },
   ];
+}
+
+export const abstractRepairGuide='两种语言的末段都要具体说明如何判断设计是否满足要求。缺少试验记录时只写操作、预期响应、判据和验证范围，严禁声称已实测、运行成功或达到某个性能。引脚和程序只有设计建议时如实说明依据和边界，保留不确定性、故障与限制，避免以“资料未提供”或“未形成实测结论”这样的编辑用语收尾。不得因润色把建议写成已实现。';
+
+export function canUseFrontMatterRevision(before, after, oldIssues, newIssues) {
+  if(!after || newIssues.length>=oldIssues.length || newIssues.some(issue=>!oldIssues.includes(issue)))return false;
+  return ['titleEn','abstractCn','abstractEn','keywords','keywordsEn','acknowledgment'].every(key=>
+    !String(before?.[key]??'').trim() || (typeof after[key]==='string'&&after[key].trim().length>0));
 }
 
 export function buildExtrasMessages(project) {
@@ -765,9 +849,9 @@ export function buildExtrasMessages(project) {
     },
     {
       role: 'system',
-      content: '摘要段落规则：中文摘要和英文摘要都必须分为2至3个自然段，段落之间使用空行分隔；每段承担不同信息：研究背景与目的、总体设计与功能、验证结果与结论。不要把摘要写成一个连续大段。',
+      content: '中文摘要和英文摘要都必须分为2至3个自然段，用空行分隔，概述课题目的、设计、验证范围与结论。只有 testInfo 中记录的观察结果可以写成实测结论。无记录时介绍设计可验证的功能和验证方法，两种语言都不写测试通过、实验表明或虚构性能。保留已提供的故障和限制。没有测试记录时，在摘要末段说明可验证的功能边界和判定依据，避免把资料收集情况或编辑过程当作论文结论。不得把测试方法改写成已经完成的结果。',
     },
-    { role: 'user', content: JSON.stringify({ title: project.title, writingFocus:writingFocus(project.paper), chapters }, null, 2) },
+    { role: 'user', content: JSON.stringify({ title: project.title, writingFocus:writingFocus(project.paper), testInfo: project.paper.materials?.testInfo || '未提供', chapters }, null, 2) },
   ];
 }
 
@@ -780,6 +864,7 @@ export function buildAuditMessages(project) {
     artifactLedger: project.paper.artifacts || [],
 
     referenceAdoption:project.paper.outlinePlanning?.referenceUsage || [],
+    testInfo: project.paper.materials?.testInfo || '未提供',
     pcbPolicy:pcbDesignPolicy(project.paper.factSheet,project.paper.materials),
     chapters: activeChapterRecords(project.paper).map(chapter => ({ id: chapter.id, title: chapter.title, content: chapter.content })),
     checks: [
@@ -787,7 +872,7 @@ export function buildAuditMessages(project) {
       '不同章节没有大段重复或职责越界',
       '没有重复的二级或三级标题，近似小节已经归纳',
       '正文不存在高相似度段落或同义复述',
-      '正文按论点自然分段，通常每段120至300字且没有超过380字的干巴长段，也没有把每句话机械拆段',
+      '正文按论点和各章正文预算自然分段，短稿允许精简段落，单段不超过380字，也没有把每句话机械拆段',
       '各章二级和三级标题与项目自适应目录一致，没有漏写目录标题',
       '固定六章，第一章五个二级标题，第二章集中论述主要器件选型，第三章硬件，第四章软件，第五章测试，第六章总结与展望。仅核对已匹配的参考内容，不恢复原模板的标题和章数',
       '第一章论文结构安排介绍了最终目录所有一级章节的编号和名称，没有遗漏结论章或额外章节',
@@ -804,7 +889,7 @@ export function buildAuditMessages(project) {
       '每个流程图均为简洁可复制的Mermaid代码，并包含必要的是/否分支、异常路径或回路线',
       '器件图、电路图、实物图和功能图只保留简短插图提示，没有拍摄或绘制方法',
       '图表预留及说明单独成行，表题在表格之前且表格可转换为三线表',
-      '不存在系统未完成或功能缺失式自曝',
+      '不要把缺少某项输入材料当成系统失败。题名、摘要和结论须忠实保留真实限制，不把设计预期写成实测结果。资料核对提示放在检查清单，不写成正文。仅表述方式不当列为建议，不能以此要求删去真实结果',
       '中文摘要为300至500字并分2至3段，没有具体器件型号、引脚、阈值或测试数据，只对全文进行概述',
       '各目录小节分工清楚，选型、电路、软件、测试不重复；软硬件分章',
     ],

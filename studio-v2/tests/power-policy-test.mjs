@@ -37,3 +37,13 @@ const withDrawing={schematicFiles:[{crops:[{label:'电源开关'}]}]};
 assert.equal(plan(withDrawing).filter(a=>a.title==='系统供电电路图').length,1);
 assert.equal(needsSupplyFigure(withDrawing,[{model:'电源模块'}]),false);
 console.log('power policy and non-blocking input checks passed');
+
+const shortNotes=applyPowerPolicy({powerNotes:[
+  '继电器模块和直流水泵为5 V器件；STC89C52RC通常按5 V供电，整机输入电源资料未明确。',
+  '若采用5 V供电，应确认YL-69的AO输出不超过ADC的输入范围。',
+  '0.96寸OLED 模块 VCC 接5V（若模块为3.3V逻辑需确认电平兼容性，必要时上拉至3.3V或使用电平转换）'
+]});
+assert.equal(shortNotes.powerInputDefaulted,true);
+assert.equal(shortNotes.powerNotes[0],DEFAULT_INPUT);
+assert.ok(!shortNotes.powerNotes.join('').includes('资料未明确'));
+assert.equal(applyPowerPolicy(shortNotes,{sourceNotes:'整机使用12V供电，主控另行降压'}).powerInputDefaulted,false);

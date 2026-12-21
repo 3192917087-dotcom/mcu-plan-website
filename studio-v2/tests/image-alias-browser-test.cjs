@@ -24,6 +24,7 @@ server.stdout.once('data',async()=>{
       const p=await store.getProject(store.getActiveProjectId());
       p.title='旧稿图位复测';
       p.paper.step='generate';
+      delete p.paper.layout;
       Object.assign(p.paper.factSheet,{controller:'STM32F103C8T6',analyzedAt:'old',confirmedAt:'old',
         devices:[{id:'w',model:'WiFi模块'},{id:'m',model:'ESP-01S'}]});
       p.paper.outline=[{id:'2',title:'器件选型',kind:'overall',sections:['2.1 通信模块']}];
@@ -34,6 +35,9 @@ server.stdout.once('data',async()=>{
       await store.saveProject(p);
     });
     await page.reload();
+    await page.locator('[data-paper-panel="generate"] #layout-summary').waitFor();
+    assert.ok(await page.locator('#paper-layout').isHidden());
+    assert.ok(await page.locator('#btn-edit-layout').isVisible());
     const download=page.waitForEvent('download');
     await page.locator('#btn-download-draft').click();
     const doc=await download;

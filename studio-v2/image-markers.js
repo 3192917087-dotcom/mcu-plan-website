@@ -1,4 +1,4 @@
-import { resolvePartNames } from './device-alias.js?v=20261217-1';
+import { resolvePartNames } from './device-alias.js?v=20261222-3';
 
 const picture = /(?:实物照片|实物图片|实物图|实物照|实物|外观图|器件图|图片|照片|photo(?:graph)?|picture|image)\s*$/i;
 const circuit = /(?:接口电路图?|最小系统电路图?|电路原理图|原理图|电路图|接线图|circuit diagram|schematic)\s*$/i;

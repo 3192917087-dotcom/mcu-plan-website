@@ -4,6 +4,8 @@ const compact = value => String(value || '').normalize('NFKC').toUpperCase().rep
 const shortName = value => compact(value).replace(/最小系统|接口电路图|硬件电路|外围电路|原理图|电路图|电路|模块|接线图/g,'');
 const functions = [
   ['模数转换',/ADC08(?:0[489]|3[1248])|PCF8591|ADS1[01]1[035]|模数转换|AD转换|ADC电路/],
+  ['称重',/HX711|称重|重量采集/],
+  ['反射式红外',/TCRT5000|红外反射|反射式红外/],
   ['定位',/ATGM\d+|NEO(?:M)?[6789]|GPS|GNSS|北斗|卫星定位/],
   ['限位', /限位|行程开关/], ['矩阵键盘', /矩阵键|MATRIXKEY/], ['按键', /按键|独立键|按钮/],
   ['显示', /屏幕|显示|OLED|LCD|TFT|数码管|SSD1306|SH1106/], ['温湿度', /温湿度|湿温度|DHT\d|AHT\d|SHT\d|AM230/],

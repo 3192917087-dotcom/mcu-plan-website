@@ -1,3 +1,4 @@
+import {missingPlannedItems} from '../paper-quality.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
@@ -179,7 +180,7 @@ const seven = [
   const $=id=>{if(!elements.has(id))elements.set(id,{style:{}});return elements.get(id);};
   const generation={status:'running',phase:'chapters',currentChapterId:'5',activeRequestLabel:chapterProgressLabel(seven[4],'写作'),startedAt:'2026-10-18T00:00:00Z',updatedAt:'2026-10-18T00:02:00Z'};
   const project={factRevision:'v',paper:{generation,outline:seven,chapters:{}}};
-  const ctx=vm.createContext({project,$,document:{body:{classList:{toggle(){}}}},APP_TITLE:'工作室',chapterProgressLabel,activeChapterRecords,
+  const ctx=vm.createContext({project,$,missingPlannedItems,renderDraftActions(){},document:{body:{classList:{toggle(){}}}},APP_TITLE:'工作室',chapterProgressLabel,activeChapterRecords,
     currentQualityReport:()=>({checkedAt:'time',issues:[]}),escapeHtml:String,countBodyChars:s=>s.length,formatTime:String,
     renderOutlinePreview(){},renderQuality(){}});
   vm.runInContext([extract('generationPhasePercent'),extract('renderGeneration')].join('\n'),ctx);

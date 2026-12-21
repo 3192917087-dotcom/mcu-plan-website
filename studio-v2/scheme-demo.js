@@ -2,8 +2,8 @@
 // requested power hardware. The same decisions guide retrieval and retries.
 const light = /(?<!O)LED|灯和|灯与|灯光|台灯|夜灯|照明|路灯|车灯|车尾灯|尾灯|转向灯|警示灯|感应灯|开灯|亮灯|关灯|灯亮|灯灭|调光|灯板|灯带|补光灯|指示灯|流水灯|信号灯|交通灯|红绿灯|声光报警/i;
 const lock = /门禁|开锁|上锁|门锁|电磁(?:柜|门)?锁|电控锁|电子锁|密码锁|柜锁|锁舌|智能锁/;
-const powerLight = /(?:大功率|高功率|高亮灯板|功率型|[1-9]\d*(?:\.\d+)?\s*W\b).{0,6}(?:灯|LED)|灯板(?:驱动|供电|控制器)|(?:用|接|选|带|驱动|保留|需要)(?:低压|直流|照明|白光|LED|的|实际|真实|实物|成品|单色|小型|的灯光|外置|外接|\s)*灯板|灯条|灯带|灯环|灯珠板|灯组供电|植物补光|补光灯板|(?:5|12|24)\s*V\s*(?:白光|白色)?\s*(?:LED|灯)|(?:LED|灯珠)\s*\d+(?:\.\d+)?\s*W/i;
-const smartLight = /WS281[12]|SK6812|可编程彩灯|寻址灯|灯环|灯带|点阵|跑马灯模块/i;
+const powerLight = /(?:大功率|高功率|高亮灯板|功率型|[1-9]\d*(?:\.\d+)?\s*W\b).{0,6}(?:灯|LED)|灯板(?:驱动|供电|控制器)|(?:用|接|选|带|驱动|保留|需要)(?:低压|直流|照明|白光|LED|的|实际|真实|实物|成品|单色|小型|的灯光|外置|外接|\s)*灯板|灯条(?!件)|灯带|灯环(?!境)|灯珠板|灯组供电|植物补光|补光灯板|(?:5|12|24)\s*V\s*(?:白光|白色)?\s*(?:LED|灯)|(?:LED|灯珠)\s*\d+(?:\.\d+)?\s*W/i;
+const smartLight = /WS281[12]|SK6812|可编程彩灯|寻址灯|灯环(?!境)|灯带|点阵|跑马灯模块/i;
 const motorLoad = /风扇|风机|水泵|电机|马达|继电器负载|电磁阀|阀门|水阀|加热|雾化|加湿|喷灌|电动|抽水|补水|浇水|灌溉|直流泵|压缩机|排气扇/;
 const actualLock = /电磁(?:柜|门)?锁|电控锁|电子柜锁|电插锁|锁线圈/;
 const physicalLock = /(?:实物|真实|实际|实接|实装|接入|接上|驱动实|带动).{0,9}(?:锁|线圈)|(?:锁|线圈).{0,8}(?:实物|实装|实际接入)|必须.{0,10}(?:电磁|电控|电插).{0,2}锁|(?:不能|不用|不要|禁止|不允许)模拟/;
@@ -90,7 +90,7 @@ export function allowDemoPart(id,demo) {
 export const partSuffix = /\s*(?:(?:[×*]|(?<![a-z])x|(?<=LED)x)\s*\d+|\d+\s*(?:套|块|片|个|只|颗|枚)|[（(](?:左|右|前|后|上|下|入口|出口|进|出|内|外)(?:侧|端|边|路)?[）)])$/i;
 const bareLED = model=>/^(?:红色|绿色|白色)\s*LED$/i.test(String(model||'').replace(partSuffix,''));
 const mos = /MOS(?:\s*(?:管|FET))?|灯光驱动板|LED驱动模块/i;
-const lightBoard = /(?:5\s*V\s*)?(?:白光|白色)?\s*(?<!O)LED\s*灯(?:板|条)|5\s*V\s*(?:白色|白光)?\s*LED|灯板|灯带|灯条|灯环|WS2812/i;
+const lightBoard = /(?:5\s*V\s*)?(?:白光|白色)?\s*(?<!O)LED\s*灯(?:板|条(?!件))|5\s*V\s*(?:白色|白光)?\s*LED|灯板|灯带|灯条(?!件)|灯环(?!境)|WS2812/i;
 const otherSwitchLoad = /水泵|雾化|风扇|风机|马达|电机|电磁阀|加热|加湿|泵|制冷|排气扇|继电器线圈/;
 const drivesLamp = /MOS(?:\s*FET)?[^，。；,;\n]{0,8}(?:驱动|控制|调节|带动|接通|点亮|调光|给|为)\s*(?:普通|红色|绿色|白色|照明|台|指示)?\s*(?:灯|LED)|(?:灯|(?<!O)LED)[^，。；,;\n]{0,8}(?:通过|由|经|用|接入|接)\s*MOS/i;
 
@@ -103,7 +103,7 @@ export function prepareDemoParts(result,policy,partModel) {
   const text=[...devices.map(d=>d.model+' '+d.role),...functions].join('\n');
   if(demo.lightDemo && !mos.test(text) && !/继电器.{0,12}(?:灯|(?<!O)LED)|(?:灯板|台灯).{0,12}继电器/i.test(text)) {
     const lamps=devices.filter(d=>d.model.replace(partSuffix,'')===partModel('P137'));
-    if (lamps.length && !/灯条|灯带|灯环|大功率|WS2812|外接灯板|恒流驱动/.test(text)) {
+    if (lamps.length && !/灯条(?!件)|灯带|灯环(?!境)|大功率|WS2812|外接灯板|恒流驱动/.test(text)) {
       for (const lamp of lamps) lamp.model=lamp.model.replace(partModel('P137'),partModel('P136'));
       const simplify=value=>String(value||'').replace(/(?:5\s*V\s*)?(?:白光|白色)?\s*(?<!O)LED\s*灯板|5\s*V\s*(?:白色|白光)?\s*LED|灯板/gi,'白色 LED');
       for(const device of devices)device.role=simplify(device.role);

@@ -1,5 +1,6 @@
-import { devicePlanGroups } from './paper-preflight.js?v=20261217-1';
-import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261217-3';
+import { devicePlanGroups } from './paper-preflight.js?v=20261222-3';
+import { isControllerDevice } from './hardware-signals.js?v=20261222-3';
+import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261222-3';
 
 // Select representative core components; repeated relay channels share one
 // selection discussion while their actual circuits and mappings stay distinct.
@@ -13,11 +14,16 @@ export function planDeviceSelection({ devices = [], controller = '', functions =
   const functionsText = functions.map(item => typeof item === 'string' ? item : item.name || item.source || '').join(' ');
   const ranked = groups.filter(device => {
     const name = String(device.model || '').replace(/[（(].*$/, '').trim().toLowerCase();
-    if (seen.has(name) || /电阻|电容|晶振|复位|排针|杜邦线|稳压|电源模块|按键|按钮|蜂鸣|指示灯|发光二极管|(?:^|\s)LED(?:灯|\s|$)/i.test(`${device.model} ${device.role}`)) return false;
+    if (seen.has(name) || /晶振|复位|排针|杜邦线|稳压|电源模块|按键|按钮|蜂鸣|指示灯|发光二极管|(?:^|[^A-Z])LED(?![a-z])/i.test(name)) return false;
+    if (/电阻|电容/.test(name) && !/光敏|热敏|传感|检测|湿度|触摸|液位|电压|压力|采集/.test(name)) return false;
     seen.add(name); return true;
   }).map((device,index) => {
     const text = `${device.model} ${device.role}`;
-    const category = /主控|单片机|微控制器/.test(device.role || '') || device.model === controller || /^(STM32|AT89|STC\d|ESP32|Arduino)/i.test(device.model) ? 'controller'
+    const category = isControllerDevice(device, controller) ? 'controller'
+      : /ADC\d|转换|HX711|DHT\d|温湿度|土壤|光敏|传感器/i.test(device.model) ? 'sensor'
+      : /OLED|LCD|屏|显示/.test(device.model) ? 'display'
+      : /通信|WiFi|蓝牙|LoRa|ESP-01S|HC-05|GSM/.test(device.model) ? 'communication'
+      : /继电器|舵机|电机|风扇|水泵|阀|加热/.test(device.model) ? 'actuator'
       : /OLED|LCD|屏|显示/.test(text) ? 'display'
         : /通信|WiFi|蓝牙|LoRa|ESP-01S|HC-05|GSM/.test(text) ? 'communication'
           : /执行|驱动|L298|ULN2003|继电器|舵机|电机|风扇|水泵|阀|加热/.test(text) ? 'actuator'

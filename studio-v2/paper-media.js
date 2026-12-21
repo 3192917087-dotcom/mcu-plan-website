@@ -1,6 +1,6 @@
-import {photoIndex,packGroup,packedImage} from './photo-pack.js?v=20261214-2';
+import {photoIndex,packGroup,packedImage} from './photo-pack.js?v=20261222-3';
 import {controllerRegion} from './controller-region.js?v=20261214-1';
-import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261214-2';
+import { deviceNames, circuitScore, availableCrops, pairCircuits } from './circuit-match.js?v=20261222-3';
 import {COMPONENTS} from './component-catalog.js?v=20261213-2';
 const norm = text => String(text||'').normalize('NFKC').toUpperCase().replace(/[\s._\-–—·（()）/]/g,'');
 const options = COMPONENTS.flatMap(record=>record.aliases.map(alias=>({alias:norm(alias),record}))).sort((a,b)=>b.alias.length-a.alias.length);

@@ -121,7 +121,12 @@ export function controllerFamily(controller = '') {
 }
 
 export function signalCapability(signal = '', interfaceType = '') {
-  const value = `${interfaceType} ${signal}`.toLowerCase().replace(/[\\/\-]/g, '_');
+  const raw = String(signal || '');
+  // A wiring explanation may contain both TX and RX. The first field is
+  // the controller-side signal, unless the MCU endpoint is named explicitly.
+  const endpoint = raw.match(/(?:主控|MCU|单片机)\s*(?:端|侧)?\s*(?:UART\d*[_\s-]?)?([TR]X)/i)?.[1];
+  const head = raw.split(/[（(]/, 1)[0].trim() || raw;
+  const value = `${interfaceType} ${endpoint ? 'UART_'+endpoint : head}`.toLowerCase().replace(/[\\/\-]/g, '_');
   if (/i2c.*(?:scl|时钟)|(?:scl|时钟).*i2c/.test(value)) return 'i2c_scl';
   if (/i2c.*(?:sda|数据)|(?:sda|数据).*i2c/.test(value)) return 'i2c_sda';
   if (/(?:uart|usart|串口).*(?:tx|发送)|(?:tx|发送).*(?:uart|usart|串口)/.test(value)) return 'uart_tx';
@@ -141,7 +146,7 @@ export function compatiblePins(controller, signal, interfaceType = '') {
   const preferred = family.capabilities[capability];
   const flexible = family.flexibleCapabilities?.includes(capability);
   const base = preferred?.length ? (flexible ? [...preferred, ...family.pins] : preferred) : family.pins;
-  const outputSignal = /输出|ctrl|control|pwm|tx|mosi|sck|scl|cs|rst|en|控制|发送|时钟/i.test(`${signal} ${interfaceType}`);
+  const outputSignal = capability !== 'uart_rx' && /输出|ctrl|control|pwm|tx|mosi|sck|scl|cs|rst|en|控制|发送|时钟/i.test(`${signal} ${interfaceType}`);
   return base.filter(pin => !family.reserved?.includes(pin) && !(outputSignal && family.inputOnly?.includes(pin)));
 }
 

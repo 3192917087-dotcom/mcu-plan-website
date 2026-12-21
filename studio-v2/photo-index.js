@@ -173,5 +173,8 @@ export const photos = [
   ["薄膜矩阵键盘", "white/895fb0ac74d26936.jpg", 1024, 1024],
   ["单路循迹KY-033", "white/0a7b56303415bed9.jpg", 1500, 1500],
   ["红绿双色LED_L-59EGW", "white/0d818784a50212c0.webp", 500, 500],
-  ["门磁传感器MC-38", "white/286f86ecaaebc705.jpg", 1200, 1200]
+  ["门磁传感器MC-38", "white/286f86ecaaebc705.jpg", 1200, 1200],
+  ["土壤湿度YL-69", "white/6b28949e7405fedc.jpg", 1000, 1000],
+  ["土壤湿度YL-69", "white/ed221bb6519d12f8.jpg", 1000, 1000],
+  ["1.8英寸TFT ST7735S", "white/530b51f7bf1373be.jpg", 600, 600]
 ].map(([module,path,width,height])=>({module,path,width,height}));

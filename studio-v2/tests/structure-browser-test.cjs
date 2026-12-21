@@ -81,6 +81,28 @@ server.stdout.once('data',async()=>{
     await page.locator('#paper-use-references').evaluate(el=>{if(el.checked)el.click()});
     await page.locator('#paper-materials-form button[type="submit"]').click();
     await page.locator('#btn-confirm-pins').click();
+    await page.locator('[data-paper-panel="layout"] #ml-schools').waitFor();
+    assert.ok(await page.locator('#btn-start-generation').isHidden());
+    if(!requests.length) {
+      for(const width of [390,320]) {
+        await page.setViewportSize({width,height:830});
+        const nav=await page.locator('#paper-step-nav').evaluate(el=>{
+          const steps=Array.from(el.querySelectorAll('[data-paper-step]'));
+          return {
+            ids:steps.map(n=>n.dataset.paperStep),
+            fits:el.scrollWidth<=el.clientWidth+1 && steps.every(n=>{
+              const r=n.getBoundingClientRect();
+              return r.width>0&&r.left>=0&&r.right<=window.innerWidth+1;
+            }),
+          };
+        });
+        assert.deepEqual(nav.ids,['materials','pins','layout','generate']);
+        assert.ok(nav.fits,'Paper step navigation overflows at width '+width);
+      }
+      await page.setViewportSize({width:1360,height:950});
+    }
+    await page.locator('#btn-layout-next').click();
+    await page.locator('[data-paper-panel="generate"] #layout-summary').waitFor();
     await start(expected);
   }
   await create('基于单片机的智能药盒','classic');

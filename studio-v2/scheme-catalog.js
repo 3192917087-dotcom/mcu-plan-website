@@ -1,4 +1,4 @@
-import { allowDemoPart, partPreference, partSuffix, prepareDemoParts } from './scheme-demo.js?v=20261221-4';
+import { allowDemoPart, partPreference, partSuffix, prepareDemoParts } from './scheme-demo.js?v=20261222-3';
 // New schemes only. Do not reinterpret imported schematics or saved projects.
 import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-4';
 

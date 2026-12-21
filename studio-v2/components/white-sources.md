@@ -131,3 +131,11 @@
 - [单路循迹KY-033 · 0a7b56303415bed9.jpg](https://www.az-delivery.uk/products/linienfolger-modul)
 - [红绿双色LED_L-59EGW · 0d818784a50212c0.webp](https://www.buerklin.com/en/p/kingbright/leds/l-59egw/66S9261/)
 - [门磁传感器MC-38 · 286f86ecaaebc705.jpg](https://snapklik.com/en-ca/product/bnyzwot-mc-38-surface-mount-wired-nc-door-sensor-alarm-magnetic-reed-switch-white-10-pair/02LF4PL7UC2D5)
+
+## 本地验收补充
+
+以下三张白底实物照来自已有本地素材，型号与原图印字相符。商品页记录仅用于溯源，公开转载授权尚未核实。发布前请核实使用许可或更换为自有实拍照片。
+
+- [YL-69 土壤湿度模块 · 6b28949e7405fedc.jpg](https://www.ebay.com/itm/317765488527)
+- [YL-69 土壤湿度模块 · ed221bb6519d12f8.jpg](https://kuongshun.com/products/soil-moisture-detection-humidity-sensor)
+- [1.8 英寸 TFT ST7735S · 530b51f7bf1373be.jpg](https://ardushop.in.ua/arduino/display-lcd-tft-1-8-inches-128x160-spi-st7735s)

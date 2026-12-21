@@ -1,4 +1,4 @@
-import {photos} from './photo-index.js?v=20261214-2';
+import {photos} from './photo-index.js?v=20261222-3';
 
 // The index is small. Fetch just the selected views when exporting a document.
 export function photoIndex(){return photos;}
@@ -23,9 +23,36 @@ const extra={
   '按键模块':['独立按键模块'],'光敏电阻模块':['光敏电阻传感器'],'5V有源蜂鸣器':['有源蜂鸣器'],
   '气泵':['微型气泵'],'力矩检测':['力矩传感器'],'火焰检测':['火焰传感器'],'直流风扇驱动L9110':['L9110风扇模块']
 };
+// Anchor long catalog names. In particular, "28BYJ-48 5 V" is not a new
+// part number ending in 485, and a water-proof probe is not a bare sensor.
+const catalogLabels=[
+  [/^(?:防水)?DS18B20(?:三线|三线制)?(?:防水|防水温度)(?:探头|温度探头|温度传感器)?$/, '防水温度DS18B20探头'],
+  [/^28BYJ48(?:5V)?(?:五线|四相五线)?(?:步进电机|步进马达)?$/, '步进电机28BYJ-48'],
+  [/^74HC595(?:移位寄存器)?(?:芯片|模块)?$/, '移位寄存器74HC595'],
+  [/^LCD1602A?(?:并口)?(?:液晶|液晶屏|显示屏|液晶显示模块)?$/, '液晶LCD1602'],
+  [/^(?:6X6MM)?(?:轻触开关|按键|独立按键|按钮)$/, '轻触按键'],
+  [/^(?:4X4|四乘四)薄膜矩阵键盘$/, '薄膜矩阵键盘'],
+  [/^GL5528(?:光敏电阻)?$/, '光敏电阻'],
+  [/^FC28(?:电阻式)?土壤湿度(?:传感器|模块)?$/, '土壤湿度模块'],
+  [/^(?:5V)?(?:微型|小型)?直流水泵(?:模块)?$/, '直流水泵'],
+  [/^(?:5V)?(?:单路|1路)继电器模块$/, '单路继电器'],
+  [/^长柄微动限位开关(?:模块)?$/, '机械限位开关'],
+  [/^EC11(?:带按压)?旋转编码器模块$/, '旋转编码器'],
+  [/^无源蜂鸣器带驱动模块$/, '无源蜂鸣器模块'],
+  [/^红黄绿三色交通灯模块$/, '红黄绿交通灯'],
+  [/^(?:两脚)?自锁式直流电源开关$/, '自锁开关'],
+  [/^(?:电阻)?分压式(?:直流)?电压检测模块$/, '电压检测模块'],
+  [/^(?:白光|白色)LED(?:灯珠)?$/, '白色LED'],
+  [/^HX711(?:称重)?(?:模块|套件)$/, '称重梁与HX711套件'],
+];
 export function packGroup(title,rows){
   const key=normalize(title.replace(/(?:实物图|器件图|照片)$/,'').replace(/[×*]\s*\d+\s*$/,''));
   if(/XLITR|S12SD.*噪|噪.*S12SD/.test(key))return;
+  const exact=catalogLabels.find(([pattern])=>pattern.test(key))?.[1];
+  if(exact){
+    const files=rows.filter(row=>row.module===exact);
+    if(files.length)return {id:'local-'+exact,files};
+  }
   let winner,score=0;
   for(const name of new Set(rows.map(r=>r.module))){
     const token=name.match(/[A-Za-z][A-Za-z0-9]*(?:[-.][A-Za-z0-9]+)*/)?.[0];

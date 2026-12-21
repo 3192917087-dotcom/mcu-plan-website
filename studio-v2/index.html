@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="styles.css?v=20261118-2">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
   <link rel="stylesheet" href="intake.css?v=20261217-3">
+  <link rel="stylesheet" href="paper-layout.css?v=20261222-3">
+  <link rel="stylesheet" href="paper-flow.css?v=20261222-3">
 </head>
 <body>
   <a class="skip-link" href="#workspace-main">跳到主要内容</a>
@@ -198,8 +200,9 @@
             <div class="rail-project"><span>当前项目</span><strong data-current-project-name>未命名项目</strong></div>
             <div class="rail-nav" id="paper-step-nav" aria-label="论文步骤">
               <button class="rail-step is-active" type="button" data-paper-step="materials"><span>1</span>论文资料</button>
-              <button class="rail-step" type="button" data-paper-step="pins"><span>2</span>器件与引脚</button>
-              <button class="rail-step" type="button" data-paper-step="generate"><span>3</span>生成下载</button>
+              <button class="rail-step" type="button" data-paper-step="pins"><span>2</span>引脚匹配</button>
+              <button class="rail-step" type="button" data-paper-step="layout"><span>3</span>论文排版</button>
+              <button class="rail-step" type="button" data-paper-step="generate"><span>4</span>生成下载</button>
             </div>
             <div class="rail-note"><strong>资料不全也可以</strong><p>只有题目也能开始，系统会把建议内容单独列出供确认。</p></div>
           </aside>
@@ -207,7 +210,7 @@
           <div class="workspace-content paper-content">
             <div class="page-head paper-head">
               <div><p class="eyebrow">论文写作</p><h1 id="paper-title">准备论文资料</h1><p id="paper-step-description">填写题目即可开始。已有方案可以直接带入。</p></div>
-              <div class="head-actions"><span class="save-status" id="project-save-status" role="status">资料自动保存在当前浏览器</span><button class="button button-secondary" id="btn-retry-save" type="button" hidden>重试保存</button><button class="button button-secondary" id="btn-backup-unsaved" type="button" hidden>导出本页备份</button><button class="button button-secondary draft-download" id="btn-download-draft-top" type="button" disabled>下载当前稿</button></div>
+              <div class="head-actions"><span class="save-status" id="project-save-status" role="status">资料自动保存在当前浏览器</span><button class="button button-secondary" id="btn-retry-save" type="button" hidden>重试保存</button><button class="button button-secondary" id="btn-backup-unsaved" type="button" hidden>导出本页备份</button><button class="button button-secondary draft-download" id="btn-download-draft-top" type="button" disabled>下载当前稿</button><button class="button button-primary" type="button" data-paper-step="generate" id="btn-layout-quick" hidden>下一步 · 生成下载</button></div>
             </div>
 
             <section class="step-panel is-active" data-paper-panel="materials">
@@ -290,6 +293,7 @@
                   <details id="uploaded-program" class="upload-details" hidden>
                     <summary id="code-file-summary">查看程序文件</summary>
                     <div>
+                      <p class="material-hint">分析时会向所选模型发送程序片段。常见密码和密钥会自动隐藏，请再核对自定义口令、账号及其他敏感信息。</p>
                       <div class="material-actions"><label class="sr-only" for="code-file-search">查找已添加的程序文件</label><input id="code-file-search" type="search" placeholder="查找已添加的文件" aria-controls="code-file-list"></div>
                       <p class="material-import-status" id="code-import-status" role="status" hidden></p>
                       <div id="code-file-list" class="selected-file-list" aria-live="polite"></div>
@@ -390,10 +394,24 @@
               <button class="inline-add" id="btn-add-mapping" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>添加遗漏的器件或信号</button>
               <p id="default-power-note" hidden>未注明整机供电，默认按外部 5V 输入设计。可在「其他说明」中指定供电方式后重新分析。</p>
               <details class="compact-details"><summary>供电与固定通信说明</summary><div id="hardware-notes"></div></details>
-              <div class="panel-footer"><button class="button button-secondary" type="button" data-paper-step="materials">返回资料</button><button class="button button-primary" id="btn-confirm-pins" type="button">进入论文生成</button></div>
+              <div class="panel-footer"><button class="button button-secondary" type="button" data-paper-step="materials">返回资料</button><button class="button button-primary" id="btn-confirm-pins" type="button">下一步 · 论文排版</button></div>
+            </section>
+
+            <section class="step-panel" data-paper-panel="layout">
+              <div id="paper-layout"></div>
+              <div class="paper-layout-actions">
+                <button class="button button-quiet" data-paper-step="pins" type="button">返回引脚</button>
+                <button class="button button-secondary" id="btn-layout-download" type="button" hidden>按此格式下载</button>
+                <button class="button button-primary" id="btn-layout-next" data-paper-step="generate" type="button">下一步 · 生成下载</button>
+              </div>
             </section>
 
             <section class="step-panel" data-paper-panel="generate">
+              <div id="layout-summary">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l5 5v13H5V3h1M14 3v5h5M9 12h6m-6 4h4"/></svg>
+                <div><small>本篇排版</small><strong id="layout-summary-school"></strong><p id="layout-summary-detail"></p></div>
+                <button class="button button-secondary" id="btn-edit-layout" type="button" data-paper-step="layout">调整格式</button>
+              </div>
               <div class="generation-header">
                 <div><span class="status-badge" id="generation-status">尚未开始</span><h2 id="generation-title">准备生成论文</h2><details id="generation-reminders" class="compact-details" hidden><summary>核对提醒</summary><ul></ul></details><p id="generation-message">点击开始后，系统会先根据字数、器件和功能规划目录，再逐章写作并保存。</p></div>
                 <div class="generation-time"><span>已用时间</span><strong id="generation-elapsed">00:00</strong></div>
@@ -402,6 +420,7 @@
               <div class="progress-track" aria-label="论文生成进度"><span id="generation-progress" style="width:0%"></span></div>
               <div class="phase-line" id="generation-phases"></div>
               <div class="chapter-list" id="chapter-list"></div>
+              <details id="draft-visual-check" class="outline-preview" hidden></details>
               <details class="outline-preview" id="outline-preview" hidden>
                 <summary>查看论文目录<span id="outline-preview-status"></span></summary>
                 <div id="outline-preview-content"></div>
@@ -415,11 +434,18 @@
               </div>
 
               <div class="generation-actions">
+                <button class="button button-secondary" id="btn-download-previous" type="button" hidden>下载上一稿</button>
                 <button class="button button-secondary" id="btn-download-draft" type="button" disabled>下载当前稿</button>
                 <button class="button button-quiet" id="btn-pause-generation" type="button" hidden>暂停</button>
                 <button class="button button-primary button-large" id="btn-start-generation" type="button">开始生成论文</button>
               </div>
               <p class="download-note">DOCX已绑定“正文、标题 1/2/3、题注、表格文字”等WPS样式，修改对应样式即可统一更新同类内容格式。</p>
+              <details class="compact-details">
+                <summary>在 WPS 中增删图表、更新目录</summary>
+                <p>替换预留图片时请保留下方题注。删除图表时请一并删除题注。</p>
+                <p>按章编号（图 3-1）时，请复制同章的完整图题或表题到新位置，只改名称。全文连续编号（图 1）也可用「引用 → 插入题注」，沿用“图”或“表”标签。单独粘贴图片不会增加题注。</p>
+                <p>图题放在图片下方，表题放在表格上方。按 Ctrl+A 全选，再按 F9 更新编号和引用。若图表前的引用仍显示旧编号，请再更新一次。最后右键单击目录，选择「更新域 → 更新整个目录」。</p>
+              </details>
             </section>
           </div>
         </div>
@@ -489,7 +515,7 @@
   <script src="vendor/pdf.min.js"></script>
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
-  <script src="docx-export.js?v=20261214-1"></script>
-  <script type="module" src="app.js?v=20261221-4"></script>
+  <script src="docx-export.js?v=20261222-3"></script>
+  <script type="module" src="app.js?v=20261222-3"></script>
 </body>
 </html>

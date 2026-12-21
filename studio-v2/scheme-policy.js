@@ -1,6 +1,7 @@
-import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261221-4';
-import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261221-4';
-export { prepareSchemeParts } from './scheme-catalog.js?v=20261221-4';
+import { keyActionIssues } from './control-consistency.js?v=20261222-3';
+import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261222-3';
+import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261222-3';
+export { prepareSchemeParts } from './scheme-catalog.js?v=20261222-3';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -219,6 +220,7 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
       fan: /风扇|调风|风速调节/.test(title) && !positiveMention(title+' '+requirements,/换向|反转|反向送风|双向通风/),
       bin: /垃圾桶/.test(title),
       feeding: /喂食|投喂|投食|喂养/.test(title),
+      offlineLocal: positiveMention(requirements,/(?:断网|掉线|联网失败|网络(?:中断|断开)|离线时|无网络).{0,16}(?:正常|继续|仍|也能|自动|运行|可用|工作|本地|可操作)/),
       watering: /浇水|灌溉|浇花/.test(title+requirements) && !/光照.{0,8}(?:联动|浇水条件)|光照充足|强光|弱光/.test(requirements),
       fillTank: /水箱|水位/.test(title) && positiveMention(requirements+' '+title,/补水|进水/),
       manualPump: /水箱|水位|水泵|补水|浇水|灌溉/.test(title+' '+requirements) &&
@@ -504,6 +506,16 @@ function implementationIssues(devices,functions,policy){
   const all=parts+'\n'+features;
   const mcu=selectedMcu(devices,policy);
   const needs=policy.requirements || {};
+  if(/(?:低于|小于|低湿|低限).{0,20}(?:触发|报警|提示)/.test(features) &&
+     /(?:调低|下调|降低).{0,6}(?:下限|阈值).{0,8}触发/.test(features) &&
+     !/(?:高于|超过|大于|上限)/.test(features))
+    problems.push('低于下限才报警时，将下限临时调到当前读数之上才能触发。请核对比较方向和解除条件');
+  if(needs.offlineLocal && !/(?:断网|离线|掉线|断开|无网|网络中断|网络异常|网络故障|未联网|失联|不依赖网络|联网失败)/.test(features))
+    problems.push('用户要求断网运行，请在对应功能明确说明断网时保留哪些本地操作和自动控制，避免只写联网查看');
+  if(needs.feeding && /(?:粮仓|料仓|粮桶|储粮桶)/.test(features) && /称重|HX711/i.test(all)
+     && !/食盆|接料盘|餐盘|接料碗/.test(features)
+     && /(?:称重|测得|粮仓|当前|检测到|读取到).{0,8}(?:重量|质量)(?:值)?(?:达到|达到设定|大于等于|超过)目标.{0,12}(?:关|停)/.test(features))
+    problems.push('粮仓在出粮时变轻，应按投喂前重量减当前重量达到目标时关闸，不能按粮仓当前重量达到目标停机');
   if(/打火机|(?:移开|靠近|放置|引入|点燃|使用|移除)烟雾源|释放(?:燃气|煤气|天然气|可燃气)|点燃|明火|燃烧纸|香烟|点烟|引燃|向.{0,8}喷(?:洒|射)?(?:酒精|燃气|煤气)|接入市电|直接接入\s*220\s*V/i.test(all))
     problems.push('演示只允许桌面低压模型，烟雾或燃气报警用按键改变阈值跨过当前读数，恢复阈值后解除；删除明火、烟雾源、可燃气和市电操作');
   if(/(?:按键|手动|按下|长按).{0,30}(?:清除|消除|解除|取消|复位).{0,6}(?:满溢|故障|超限|气体|烟雾|火灾|缺水)(?:提示|报警|警报)/.test(features) && !/异常解除后|恢复正常后|故障排除后|仍保留/.test(features))
@@ -531,6 +543,7 @@ function implementationIssues(devices,functions,policy){
     problems.push('用户要求手动开关泵，写清按键开泵与再次按键停泵，停泵后保持手动状态，切回自动才恢复自动控制');
   if(needs.parking)problems.push(...gateSequenceIssues(functions,models));
   problems.push(...buttonIssues(models,features));
+  problems.push(...keyActionIssues(functions));
   if(needs.parking && /满位|车位已满|剩余车位|余位|车位数/.test(features) && /抬杆|升杆|开闸|开启道闸/.test(features)
     && !/有(?:空|剩余)?车位|有余位|未满|(?:车位|余位|空位).{0,5}(?:大于|高于|>|＞|非零|充足)|(?:满位|已满|余位为零).{0,9}(?:落杆|关闭|不放行|拦截)|禁止入场|不(?:予)?(?:抬杆|放行|开闸|开杆)|拒绝入场|禁止抬杆/.test(features))
     problems.push('道闸需说明有空位才允许进场，满位禁止抬杆但仍可出场，移开后才允许下一次计数');

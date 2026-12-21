@@ -102,6 +102,9 @@ const fixture = {
     assert.doesNotMatch(notice,/缺少电源电路/);
     assert.ok(await page.locator('#default-power-note').isVisible());
     await page.locator('#btn-confirm-pins').click();
+    await page.locator('[data-paper-panel="layout"] #btn-layout-next').waitFor({state:'visible',timeout:4500});
+    assert.ok(await page.locator('#btn-start-generation').isHidden());
+    await page.locator('#btn-layout-next').click();
     await page.locator('#btn-start-generation').waitFor({state:'visible',timeout:4500});
     const saved=await page.evaluate(async()=>{const s=await import('./storage.js?v=20261118-1');return s.getProject(s.getActiveProjectId());});
     assert.equal(saved.paper.preflight.issues.length,0);

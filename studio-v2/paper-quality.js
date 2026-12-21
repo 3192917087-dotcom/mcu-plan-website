@@ -1,5 +1,5 @@
-import { reconcileImageMarkers } from './image-markers.js?v=20261217-1';
-import { hasChapterRole } from './outline-policy.js?v=20261213-2';
+import { reconcileImageMarkers } from './image-markers.js?v=20261222-3';
+import { hasChapterRole } from './outline-policy.js?v=20261222-3';
 
 export const FIGURE_ARTIFACT_TYPES = new Set([
   'device-image', 'result-image', 'circuit', 'system-framework', 'software-architecture', 'flowchart', 'timing',
@@ -125,6 +125,64 @@ function rawReferencePattern(kind, number) {
 
 function issue(id, chapterId, message) {
   return { id, severity: 'blocking', chapterId: String(chapterId || ''), message, source: 'local' };
+}
+
+// A title mentioned in prose is not an inserted figure. Test the actual
+// caption and its associated figure block / data rows, also for partial exports.
+export function missingPlannedItems(chapters = [], artifacts = []) {
+  const gaps=[];
+  for(const [chapterId, chapter] of chapterEntries(chapters)){
+    const body=String(chapter.content || '').trim();
+    if (!body || body === '【当前稿说明：本章尚未生成】') continue;
+    const blocks=nonBodyFigureBlocks(body);
+    const figures=captionLines(body,'图'), tables=captionLines(body,'表');
+    const data=markdownTableBlocks(body), formulas=formulaLines(body);
+    for(const item of artifacts || []){
+      const kind=artifactKind(item), no=artifactNumber(item,kind);
+      if(String(item.chapterId)!==chapterId || !kind || !no || item.required===false)continue;
+      const captions=(kind==='table'?tables:figures).filter(a=>a.number===no && a.title===item.title);
+      const caption=captions[0];
+      const found=kind==='formula' ? formulas.filter(row=>row.number===no).length===1 :
+        captions.length===1 && (kind==='figure' ?
+          blocks.filter(row=>row.end<=caption.start && row.label===caption.text).length===1 :
+          data.filter(row=>row.start>caption.end && !body.slice(caption.end,row.start).trim() && body.slice(row.start,row.end).trim().split('\n').length>=3).length===1);
+      if(!found)gaps.push(kindLabel(kind)+no+' '+item.title);
+    }
+  }
+  return gaps;
+}
+
+export function lostPlannedItems(id, before, after, artifacts) {
+  const prior = new Set(missingPlannedItems([{id,content:before}],artifacts));
+  return missingPlannedItems([{id,content:after}],artifacts).filter(key=>!prior.has(key));
+}
+
+// Only reconstruct an unambiguous slot, never invent a drawing, result, or
+// comparison. The exact section and a matching subject must both exist.
+export function restorePhotoSlots(chapter, body, artifacts = []) {
+  const plan=artifacts.filter(a=>String(a.chapterId)===String(chapter.id));
+  let text=String(body||'');
+  const clean=value=>String(value).normalize('NFKC').toLowerCase().replace(/[\s()（）-]/g,'');
+  for(const a of plan) {
+    if(!['device-image','circuit'].includes(a.type)||!a.sectionId||!a.figureNumber||a.required===false)continue;
+    const cap='图'+a.figureNumber+' '+a.title;
+    if(nonBodyFigureBlocks(text).some(b=>b.label===cap||b.label===a.title) ||
+        captionLines(text).some(c=>c.number===a.figureNumber||c.title===a.title))continue;
+    const sections=[...text.matchAll(/^(?:#{1,6}[ \t]*)?(\d+(?:[.．]\d+){1,3})[ \t]+[^\n]+$/gm)];
+    const pos=sections.findIndex(h=>h[1].replaceAll('．','.')===String(a.sectionId));
+    if(pos<0)continue;
+    const section=sections[pos], end=sections[pos+1]?.index??text.length;
+    const local=text.slice(section.index,end).trim();
+    const subject=clean(a.title.replace(/(?:主控)?(?:最小系统电路图|接口电路图|驱动电路图|器件图|实物图|电路图)$/,''));
+    if(!subject || !clean(local).includes(subject) || !local.includes('\n') || /【非正文(?!结束)[^】]*$/.test(local))continue;
+    const next=captionLines(text.slice(0,end)).some(c=>Number(c.number.split('-')[1])>=Number(a.figureNumber.split('-')[1]));
+    if(next)continue;
+    const lead=rawReferencePattern('figure',a.figureNumber).test(text)?'':
+      (a.type==='circuit' ? a.title.replace(/图$/,'') : a.title.replace(/器件图$/,'')+'的实物外观')+'如图'+a.figureNumber+'所示。\n\n';
+    const block='【非正文·插图位置：'+cap+'】\n【非正文结束】\n\n'+cap;
+    text=text.slice(0,end).trimEnd()+'\n\n'+lead+block+'\n\n'+text.slice(end).trimStart();
+  }
+  return text.trim();
 }
 
 export function validateArtifactLedger({ artifacts = [], chapters = {}, outline = [] } = {}) {
@@ -303,8 +361,8 @@ function normalizeReferenceVariants(text, kind, number) {
   const label = kindLabel(kind);
   const exact = expectedReference(kind, number);
   const variant = kind === 'formula'
-    ? new RegExp(`(?:见|由|结合|根据)?\\s*式\\s*[（(]\\s*${escaped}\\s*[）)]\\s*(?:中\\s*)?所示`, 'g')
-    : new RegExp(`(?:如|见|由|结合|根据)?\\s*${label}\\s*${escaped}\\s*(?:中\\s*)?所示`, 'g');
+    ? new RegExp(`(?:如+|见|由|结合|根据)?[ \\t]*(?:公式|式)\\s*[（(]\\s*${escaped}\\s*[）)]\\s*(?:中\\s*)?所示`, 'g')
+    : new RegExp(`(?:如+|见|由|结合|根据)?[ \\t]*${label}\\s*${escaped}\\s*(?:中\\s*)?所示`, 'g');
   let seen = false;
   return String(text).replace(variant, () => {
     if (!seen) {
@@ -333,6 +391,15 @@ export function dedupeImageMarkers(value,artifacts=[]) {
     });
 }
 
+// A generated heading sometimes falls between a formula and its definition.
+// Move only an unmistakable first explanatory sentence, leaving the next
+// section's implementation text in place. Repeated save/export is idempotent.
+function alignFormulaDefinition(text, number) {
+  const pattern=new RegExp('^([^\\n|]{1,160}[=＝][^\\n]{1,180}[（(]'+numberPattern(number)+
+    '[）)][ \\t]*)\\n+[ \\t]*((?:#{1,6}[ \\t]*)?\\d+(?:[.．]\\d+){1,3}[ \\t]+[^\\n]+)\\n+[ \\t]*(式中[^\\n。]{1,360}。)[ \\t]*', 'gm');
+  return text.replace(pattern,'$1\n\n$3\n\n$2\n\n');
+}
+
 export function synchronizeArtifactPresentation(content = '', artifacts = [], otherPhotos = []) {
   let text = reconcileImageMarkers(String(content || '').replace(/\r\n?/g, '\n'), artifacts, otherPhotos);
   (artifacts || []).forEach(artifact => {
@@ -341,6 +408,7 @@ export function synchronizeArtifactPresentation(content = '', artifacts = [], ot
     const title = String(artifact.title || '').trim();
     if (!kind || !number || !title) return;
     text = normalizeReferenceVariants(text, kind, number);
+    if (kind === 'formula') text=alignFormulaDefinition(text, number);
     if (kind === 'figure') {
       const titlePattern = escapeRegExp(title);
       const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*(?:图\\s*\\d+\\s*[-－—.]\\s*\\d+\\s*)?${titlePattern}\\s*】`);

@@ -1,4 +1,4 @@
-import {templateMode} from './program-reader.js';
+import {templateMode} from './program-reader.js?v=20261222-3';
 import { normalizeReferenceSource } from './reference-text.js?v=20261018-3';
 // Reference outlines are writing instructions, including incomplete and OCR-derived headings.
 export const OUTLINE_POLICY_VERSION = 9;

@@ -1,4 +1,4 @@
-import { ENGLISH_CNKI } from './cnki-english.js?v=20261213-2';
+import { ENGLISH_CNKI } from './cnki-english.js?v=20261222-3';
 import { CNKI_RECORDS } from './cnki-records.js?v=20261213-2';
 
 // English publication language does not establish an author's nationality.
@@ -22,6 +22,6 @@ export function referencePublicationReady(record) {
 
 export const REFERENCE_LIBRARY = Object.freeze([...CNKI_RECORDS,...ENGLISH_CNKI].filter(referencePublicationReady));
 export const REFERENCE_LIBRARY_META = Object.freeze({
-  count: REFERENCE_LIBRARY.length, updatedAt: '2026-12-13', cnkiCount: REFERENCE_LIBRARY.length,
+  count: REFERENCE_LIBRARY.length, updatedAt: '2026-12-22', cnkiCount: REFERENCE_LIBRARY.length,
   foreignCount: REFERENCE_LIBRARY.filter(r=>r.language==='外文').length,
 });

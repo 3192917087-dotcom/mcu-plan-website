@@ -1,4 +1,4 @@
-import {shouldReadProgram} from '../program-reader.js';
+import {shouldReadProgram,maskSecrets} from '../program-reader.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
@@ -15,7 +15,7 @@ function fixture() {
   const nodes = new Map();
   const project = { paper: { materials: { codeFiles: [], schematicFiles: [] }, factSheet: { analyzedAt: 'yes' } } };
   const notices = [];
-  const ctx = vm.createContext({showCircuitPreviews: records => { nodes.set('preview-count',records.length); }, shouldReadProgram, project, appendMaterialFiles, programFilePath, nodes, notices, materialImportTasks: new Set(),
+  const ctx = vm.createContext({showCircuitPreviews: records => { nodes.set('preview-count',records.length); }, shouldReadProgram, maskSecrets, project, appendMaterialFiles, programFilePath, nodes, notices, materialImportTasks: new Set(),
     projectWorkBlocked: () => '', setMaterialImportStatus: () => {}, renderMaterialSummary: () => {},
     $: id => { if (!nodes.has(id)) nodes.set(id, { textContent: '', innerHTML: '' }); return nodes.get(id); },
     MAX_PROGRAM_FILE_BYTES: 2 * 1024 * 1024, MAX_PROGRAM_TOTAL_CHARS: 240000,
