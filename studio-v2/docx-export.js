@@ -1233,10 +1233,16 @@ async function packWpsCompatibleDocx(doc,layout) {
   if (!Packer.compiler?.compile) throw new Error('DOCX样式转换组件不可用');
   const zip = Packer.compiler.compile(doc);
   const xmlPaths = Object.keys(zip.files).filter(path => path.startsWith('word/') && path.endsWith('.xml'));
+  // The bundled writer emits the same wp:docPr and pic:cNvPr IDs for every
+  // picture. Number placements across the package, leaving r:embed, bookmarks
+  // and caption sequences intact even when two placements share one image.
+  let drawingId = 0;
   await Promise.all(xmlPaths.map(async path => {
     const file = zip.file(path);
     if (!file) return;
     let xml = await file.async('string');
+    xml = xml.replace(/(<(?:wp:docPr|pic:cNvPr)\b[^>]*?\sid=")\d+"/g,
+      (_, prefix) => prefix + (++drawingId) + '"');
     if (path === 'word/styles.xml') {
       xml = canonicalizeWpsStyleDefinitions(xml);
       if(layout)xml=addWpsMeasurements(xml,layout);

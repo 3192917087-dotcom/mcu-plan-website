@@ -26,16 +26,30 @@ const chapters = [
 const source = JSON.stringify(chapters);
 const text = xml => xml.replace(/<[^>]+>/g,'');
 const all = (xml,rx) => [...xml.matchAll(rx)].map(match => match[1]);
+// Reusing one media file is valid, but each placement needs its own drawing
+// identifiers, including when chapter-based caption numbering starts over.
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+const sampleImage = { data:pixel, width:1, height:1, type:'png', name:'测试 & 示意图' };
+const images = { '2-3':sampleImage, '2-5':sampleImage, '3-1':sampleImage };
 const labels = ['3-1','3.1',' 3-1',' 3.1','3–1',' 3–1','1',' 1'];
 let passed = 0;
 for (const levels of ['1','2','3']) {
   for (const label of labels) {
     const layout = resolvePaperLayout({styles:{num:{levels,label},body:{pt:9,line:'exact',exact:20},header:{text:'毕业设计 & 排版'}}});
-    const blob = await PaperDocx.buildPaperDocx({layout,wps:true,title:'自动编号测试',chapters,
+    const blob = await PaperDocx.buildPaperDocx({layout,wps:true,title:'自动编号测试',chapters,images,
       references:[{formatted:'文献条目'}],
       artifacts:[{chapterId:'2',tableNumber:'2-4',title:'模块接口分配',type:'pin-table'}]});
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const doc = await zip.file('word/document.xml').async('string');
+    const drawings = all(doc, /<wp:docPr\b[^>]*?\bid="(\d+)"/g);
+    const pictures = all(doc, /<pic:cNvPr\b[^>]*?\bid="(\d+)"/g);
+    assert.equal(drawings.length, 3);
+    assert.equal(pictures.length, 3);
+    assert.equal(new Set([...drawings, ...pictures]).size, 6, 'Drawing IDs must be unique even for repeated images');
+    const rels = await zip.file('word/_rels/document.xml.rels').async('string');
+    const embedded = all(doc, /<a:blip\b[^>]*?r:embed="([^"]+)"/g);
+    assert.equal(embedded.length, 3);
+    for (const id of embedded) assert.ok(rels.includes('Id="' + id + '"'), 'Missing image relationship ' + id);
     const styles = await zip.file('word/styles.xml').async('string');
     assert.equal(JSON.stringify(chapters),source);
     for (const file of zip.file(/^word\/[^/]+\.xml$/)) {

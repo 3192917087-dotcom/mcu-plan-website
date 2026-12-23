@@ -40,7 +40,7 @@ import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolvePar
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261223-30';
+const APP_VERSION = '20261223-31';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
