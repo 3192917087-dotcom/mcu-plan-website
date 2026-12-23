@@ -2,7 +2,7 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import vm from 'node:vm';
 import {buildSchemePolicy,completeSchemeAdc,prepareSchemeParts,schemeResultIssues} from '../scheme-policy.js';
-import {buildSchemeMessages} from '../prompts.js';
+import {buildSchemeIntentMessages,buildSchemeMessages} from '../prompts.js';
 import {parseDeviceLine} from '../hardware-models.js';
 import {buildAiPayload} from '../ai-runtime.js';
 import {AI_SCHEMAS} from '../ai-schemas.js';
@@ -53,8 +53,8 @@ if(!replay && !file)throw Error('仅在本机指定临时密钥文件路径后�
 const key=replay?'':(await readFile(file,'utf8')).replaceAll('\0','').trim().match(/sk-[A-Za-z0-9_-]{16,}/)?.[0];
 if(!replay && !key)throw Error('本地文件没有可用密钥');
 // Keep the previously reviewed samples intact.
-const dir=new URL('output/scheme-live-20261221-4/',import.meta.url);
-await mkdir(dir,{recursive:true});
+const dir=new URL(replay?'output/scheme-live-20261221-4/':'output/scheme-live-intent/',import.meta.url);
+if(!replay)await mkdir(dir,{recursive:true});
 let calls=0;
 let fatal=false;
 async function run([id,title,controller,requirements,communicationMode='auto']){
@@ -63,20 +63,26 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   const output=new URL(encodeURIComponent(id)+'.json',dir);
   const prior=replay?JSON.parse(await readFile(output,'utf8')):null;
   const attempts=[];
+  let intent=null;
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
-    parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeMessages},captureScheme(){},renderSchemePreview(){},renderScheme(){},
+    parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeIntentMessages,buildSchemeMessages},parseJsonResponse:JSON.parse,captureScheme(){},renderSchemePreview(){},renderScheme(){},
     nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({replaceChildren(){},prepend(){}}),document:{createElement:()=>({setAttribute(){}})},parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
     async callAi(messages,opts){
+      const isIntent=opts.task==='scheme-intent';
       if(replay){
+        // Original fixtures have no intent response. Never consume a draft
+        // or contact a provider for this optional step during replay.
+        if(isIntent)return '{}';
         const old=prior.attempts[attempts.length];
         if(!old)throw Error('录制结果已用完');
         attempts.push(old);
         return JSON.stringify(old.raw);
       }
-      if(fatal || ++calls>ids.length*3)throw Error('停止测试');
-      const body=buildAiPayload({...config,provider:'deepseek'},messages,{...opts,task:'scheme',schema:AI_SCHEMAS.scheme});
+      if(fatal || ++calls>ids.length*4)throw Error('停止测试');
+      const task=isIntent?'scheme-intent':'scheme';
+      const body=buildAiPayload({...config,provider:'deepseek'},messages,{...opts,task,schema:opts.schema||AI_SCHEMAS[task]});
       const res=await fetch(config.apiUrl,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
         body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(95000)});
       if(!res.ok){fatal=true;throw Error('DeepSeek HTTP '+res.status);}
@@ -84,20 +90,24 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
       const data=response.choices[0].message.content;
       if(data.includes(key))throw Error('异常返回，已忽略');
       const raw=JSON.parse(data);
+      if(isIntent){
+        intent={raw,model:body.model,tokens:response.usage?.total_tokens};
+        return data;
+      }
       attempts.push({raw,issues:schemeResultIssues(raw,buildSchemePolicy({title,requirements,preferences,functionCount:6})),tokens:response.usage?.total_tokens});
       return data;
     }});
   vm.runInContext(normalize+generate,ctx);
   await ctx.generateScheme();
   const result=project.scheme.structured;
-  const report={id,title,requirements,preferences,attempts,result,error};
+  const report={id,title,requirements,preferences,intent,attempts,result,error};
   if(replay) {
     const same=!!result && JSON.stringify(result)===JSON.stringify(prior.result);
     if(!same){console.log('Replay changed:',id,error);process.exitCode=1;}
     return;
   }
   await writeFile(output,JSON.stringify(report,null,2));
-  console.log(JSON.stringify({id,ok:!!result,attempts:attempts.length,parts:result?.devices.map(d=>d.model),first:attempts[0]?.issues,error}));
+  console.log(JSON.stringify({id,ok:!!result,intent:!!intent,attempts:attempts.length,parts:result?.devices.map(d=>d.model),first:attempts[0]?.issues,error}));
   if(!result)process.exitCode=1;
 }
 console.log('Model',config.chatModel);

@@ -111,3 +111,11 @@ assert.equal(problem(view,[],['通过浏览器查看，页面仅显示数据不�
 assert.match(problem(view,[],['局域网网页下发投食指令']),/查看/);
 assert.equal(policy('鱼缸','手机查看水温并远程控制投食').demo.viewOnly,false);
 console.log('Verified IO indicators, separate loads, real and simulated locks, monitoring and local display.');
+
+for (const request of ['低于40%开泵，达到40%停泵','土壤湿度低于下限启泵，达到上限关泵','湿度控制泵启停']) {
+ const green=policy('温室监测与联动',request);
+ assert.equal(green.demo.monitorOnly,false,request);
+ assert.ok(options(green).includes('5 V 直流水泵'),request);
+ assert.ok(schemeResultIssues({devices:[{model:'加湿雾化片'}],functions:[request]},green).some(x=>x.includes('开泵和停泵')),request);
+}
+assert.equal(policy('土壤湿度监测','只要监测提醒，不开泵').demo.monitorOnly,true);

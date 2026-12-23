@@ -172,7 +172,10 @@ async function runScenario(browser, scenario) {
     const leds = structured.devices.map(item => item.model).filter(name => /LED/i.test(name));
     assert.deepEqual(leds.sort(), scenario === lamp ? ['白色 LED'] : ['红色 LED', '绿色 LED']);
     scenario.check(JSON.stringify(structured.devices), structured.functions);
-    for (const item of structured.devices) assert.ok(text.includes(item.model), item.model);
+    const shown=await page.locator('#scheme-preview .scheme-parts span').evaluateAll(elements=>elements.map(e=>({full:e.title,label:e.textContent})));
+    assert.deepEqual(shown.map(d=>d.full),structured.devices.map(d=>d.model));
+    for(const item of shown)assert.ok(text.includes(item.label),item.label);
+    if (scenario===lamp) assert.match(text,/TCRT5000（靠近检测）/);
     for (const item of structured.functions) assert.ok(text.includes(item), item);
 
     const callsBeforeReload = generations;

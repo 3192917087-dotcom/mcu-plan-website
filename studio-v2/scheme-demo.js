@@ -4,6 +4,7 @@ const light = /(?<!O)LED|灯和|灯与|灯光|台灯|夜灯|照明|路灯|车灯
 const lock = /门禁|开锁|上锁|门锁|电磁(?:柜|门)?锁|电控锁|电子锁|密码锁|柜锁|锁舌|智能锁/;
 const powerLight = /(?:大功率|高功率|高亮灯板|功率型|[1-9]\d*(?:\.\d+)?\s*W\b).{0,6}(?:灯|LED)|灯板(?:驱动|供电|控制器)|(?:用|接|选|带|驱动|保留|需要)(?:低压|直流|照明|白光|LED|的|实际|真实|实物|成品|单色|小型|的灯光|外置|外接|\s)*灯板|灯条(?!件)|灯带|灯环(?!境)|灯珠板|灯组供电|植物补光|补光灯板|(?:5|12|24)\s*V\s*(?:白光|白色)?\s*(?:LED|灯)|(?:LED|灯珠)\s*\d+(?:\.\d+)?\s*W/i;
 const smartLight = /WS281[12]|SK6812|可编程彩灯|寻址灯|灯环(?!境)|灯带|点阵|跑马灯模块/i;
+export const pumpAction = /(?<!不)(?<!不能)(?<!不许)(?<!不自动)(?:开泵|启泵|停泵|关泵|泵启停|启停泵|启动泵|关闭泵|停止泵|泵启动|泵停止|泵开启|泵关闭|泵吸水|泵补水)/;
 const motorLoad = /风扇|风机|水泵|电机|马达|继电器负载|电磁阀|阀门|水阀|加热|雾化|加湿|喷灌|电动|抽水|补水|浇水|灌溉|直流泵|压缩机|排气扇/;
 const actualLock = /电磁(?:柜|门)?锁|电控锁|电子柜锁|电插锁|锁线圈/;
 const physicalLock = /(?:实物|真实|实际|实接|实装|接入|接上|驱动实|带动).{0,9}(?:锁|线圈)|(?:锁|线圈).{0,8}(?:实物|实装|实际接入)|必须.{0,10}(?:电磁|电控|电插).{0,2}锁|(?:不能|不用|不要|禁止|不允许)模拟/;
@@ -48,9 +49,10 @@ export function buildDemoPolicy(title,requirements) {
   const powered=has(powerLight)||has(smartLight);
   const explicitMos=mosChoice===true || has(/开关管|三极管/);
   const lightDemo=has(light) && !powered && !has(/(?:MOS(?:FET|管)?|灯光驱动板|继电器)[^，,。；;\n]{0,6}(?:灯|(?<!O)LED)|(?:灯|(?<!O)LED)[^，,。；;\n]{0,6}(?:MOS|继电器)/i);
-  const otherLoad=has(motorLoad) || has(/(?:排风|换气|通风|喂食|喂养|投食|投喂|窗帘|晾衣|小车|调风|浇花|给水|排水|制冷|控温|温控|控制水位|补液|调速)/);
+  const otherLoad=has(pumpAction)||has(motorLoad) || has(/(?:排风|换气|通风|喂食|喂养|投食|投喂|窗帘|晾衣|小车|调风|浇花|给水|排水|制冷|控温|温控|控制水位|补液|调速)/);
   const other12=has(/12\s*V.{0,8}(?:风扇|电机|水泵|阀|灯|马达|输入|电源供电)/i);
-  const watering=has(/浇[水花]|灌溉|喷灌|补水|抽水|水泵|排水|加水|水阀|供水|滴灌|浇灌|自动养护|喷淋/);
+  const callsForPump=has(pumpAction);
+  const watering=callsForPump || has(/浇[水花]|灌溉|喷灌|补水|抽水|水泵|排水|加水|水阀|供水|滴灌|浇灌|自动养护|喷淋/);
   const monitorOnly=has(/监测|检测|显示|报警|提醒|采集|监控|测量/) && has(/花盆|花卉|盆栽|植物|土壤|水质|水位|绿植|温室|大棚|种植|湿度计/)
     && !watering && !has(/自动控制|联动控制|自动调节|环境控制|水位控制|湿度控制|控制系统/);
   const networkView=has(/(?:手机|远程|局域网|网页|Wi-?Fi|蓝牙|APP|小程序|联网|上位机).{0,14}(?:查[看询]|监测|显示|浏览|读取|获取|上传)|(?:上传|发送|显示).{0,12}(?:手机|APP|小程序|上位机)/i);
@@ -60,7 +62,7 @@ export function buildDemoPolicy(title,requirements) {
   const pulseLock=stateLock && has(/按键|按钮/) && has(/短时|脉冲/) && !has(/提前结束|提前上锁|再次按.*复位/);
   const relayOnly=lockMode==='relay' && !has(/(?<!O)LED|指示灯|红灯|绿灯|状态灯|声光/i);
   const rearLight=/自行车.{0,6}(?:车灯|尾灯)|转向灯/.test(text) && !has(/前灯|头灯|照明|白色|白光/);
-  return {lightDemo,powered,lockMode,stateLock,ledOnly,relayOnly,pulseLock,rearLight,otherLoad,other12,monitorOnly,viewOnly:networkView&&!networkControl,
+  return {lightDemo,powered,lockMode,stateLock,ledOnly,relayOnly,pulseLock,rearLight,otherLoad,other12,monitorOnly,callsForPump,viewOnly:networkView&&!networkControl,
     explicitMos,explicitRelay,noMos:mosChoice===false,noRelay:relayChoice===false,serialLight:has(smartLight),
     externalSwitch:explicitMos||explicitRelay||has(/驱动板/),
     colorEffects:has(/RGB|三色|混色|彩色|红绿灯|交通灯|交通信号|双色/i)};
@@ -165,7 +167,7 @@ export function demoIssues({devices,functions},policy) {
   }
   if (demo.lockMode==='physical' && !actualLock.test(models))
     issues.push('用户明确要求接实物锁，保留电磁柜锁及匹配的驱动和电源');
-  if (demo.monitorOnly && (/水泵|水阀|蠕动泵/.test(models) || wants(features,/水泵|浇水|浇花|灌溉|水阀|滴灌|喷灌/)))
+  if (demo.monitorOnly && (wants(features,pumpAction) || /水泵|水阀|蠕动泵/.test(models) || wants(features,/水泵|浇水|浇花|灌溉|水阀|滴灌|喷灌/)))
     issues.push('只需监测和提示，去掉未要求的浇水、灌溉或补水控制及其专用器件');
   if (demo.viewOnly && functions.some(remoteActuation))
     issues.push('联网用途是查看，只展示状态和记录。不要增加远程执行命令，保留原有本地控制');

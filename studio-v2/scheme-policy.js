@@ -1,7 +1,7 @@
+import { normalizeThresholds, thresholdIssues } from './scheme-thresholds.js?v=20261223-9';
 import { keyActionIssues } from './control-consistency.js?v=20261222-3';
-import { buildDemoPolicy, demoIssues } from './scheme-demo.js?v=20261222-3';
-import { buildPartsSelection, catalogIssues } from './scheme-catalog.js?v=20261222-3';
-export { prepareSchemeParts } from './scheme-catalog.js?v=20261222-3';
+import { buildDemoPolicy, demoIssues, pumpAction } from './scheme-demo.js?v=20261223-9';
+import { buildPartsSelection, catalogIssues, missingExplicitModels, specifiedCodes, prepareSchemeParts as resolveParts } from './scheme-catalog.js?v=20261223-9';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -54,17 +54,24 @@ function positiveMention(text, pattern) {
   return clauses(text).some(clause => [...clause.matchAll(scanner)].some(match => !isNegated(clause, match.index)));
 }
 
-function modulePolicy(title, requirements) {
+function modulePolicy(title, requirements, customModels) {
   return Object.fromEntries(MODULE_RULES.map(rule => {
     let specified = [];
     for (const [text, isTitle] of [[title, true], [requirements, false]]) {
       for (const clause of clauses(text)) {
-        if (/用于对比|作为候选|仅供参考|比较|对比/.test(clause)) continue;
+        if (/用于对比|候选|仅供参考|比较|对比|备选|可选|举例|例如|比如|二选一|均可/.test(clause)) continue;
+        // Keep a custom model next to its category, in either word order.
+        const associated = customModels.filter(model => {
+          const escaped = model.replace(/[^A-Za-z0-9_-]/g, '\\$&');
+          const match = clause.match(new RegExp('(?:^|[^a-z0-9_-])'+escaped+'\\s*(?:(?:模块)?(?:作为|用作|做))?\\s*'+rule.category,'i'));
+          return match && !isNegated(clause,match.index);
+        });
         const named = clause.match(new RegExp(`${rule.category}\\s*(?:型号)?\\s*(?:必须|固定)?\\s*(?:使用|采用|选用|用|为|是|改为|换成|指定|[:：])\\s*([A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*)`, 'i'));
         const matches = [...clause.matchAll(new RegExp(rule.models.source, 'gi'))].filter(match => !isNegated(clause, match.index)
           && (isTitle || /(?:使用|采用|指定|选用|改用|改为|换成|用)[^，。；]{0,20}$/.test(clause.slice(0, match.index))
             || compact(clause) === compact(match[0]) || /^(?:蓝牙|语音|电机驱动)/.test(clause.slice(match.index + match[0].length)) || /^\s*(?:模块)?(?:作为|用作)/.test(clause.slice(match.index + match[0].length))));
-        if (named && !isNegated(clause, named.index)) specified = [named[1]];
+        if (associated.length) specified = associated;
+        else if (named && !isNegated(clause, named.index)) specified = [named[1]];
         else if (matches.length) specified = distinct(matches.map(match => match[0]));
       }
     }
@@ -139,7 +146,7 @@ function requestedModel(requirements, pattern, kind) {
   return selected;
 }
 
-export function buildSchemePolicy({ title = '', functionCount, preferences = {}, requirements = '' } = {}) {
+export function buildSchemePolicy({ title = '', functionCount, preferences = {}, requirements = '', requirementBrief = null } = {}) {
   const fallback51 = positiveMention(title,CLASSIC_51) && !/STC(?:12|15|8[A-Z])|STM32|ESP32/i.test(title)
     ? title.match(/(?:STC(?:89|90)(?:C|LE)5[12](?:RC|RD\+?)?|AT89[CS]5[12])/i)?.[0] || 'STC89C52RC' : 'auto';
   const explicitController = requestedModel(requirements, CONTROLLER_MODEL, 'controller');
@@ -190,7 +197,7 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
   let appMode = appSoftware.length ? 'selected' : positiveMention(title, APP_USAGE) ? 'generic' : 'none';
   let explicitAppTools = false;
   for (const clause of clauses(requirements)) {
-    if (/(?:不使用|不要|不用|无需|不需要|禁止)[^，,。；;\n]{0,8}(?:APP|手机应用|手机端|移动端|小程序)/i.test(clause)) {
+    if (/(?:不使用|不要|不用|无需|不需要|禁止|不开发|不做|不设计)[^，,。；;\n]{0,8}(?:APP|手机应用|手机端|移动端|小程序)/i.test(clause)) {
       appSoftware = []; appMode = 'none'; explicitAppTools = false;
       continue;
     }
@@ -202,7 +209,8 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
   }
   const communicationMode = ['auto', 'bluetooth', 'wifi', 'none'].includes(preferences.communicationMode) ? preferences.communicationMode : 'auto';
   const communication = transportPolicy(title, requirements, communicationMode);
-  const modules = modulePolicy(title, requirements);
+  const selection = specifiedCodes(title, requirements, requirementBrief);
+  const modules = modulePolicy(title, requirements, selection.explicitModels);
   const communicationAllowed = !communication.disabled && (communication.required.length > 0 || appMode !== 'none' || cloudMode !== 'none' || positiveMention(requirements, NETWORK_USAGE) || positiveMention(title, NETWORK_USAGE));
   const configurationIssues = communication.disabled && (appMode !== 'none' || cloudMode !== 'none')
     ? ['“不使用通信”与APP或云平台配置冲突，请选择通信方式，或取消APP和云平台要求'] : [];
@@ -213,6 +221,10 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
     functionCountMin: demo.pulseLock ? 3 : Math.max(3, targetCount - 2),
     functionCountMax: Math.min(20, targetCount + 2),
     scene: scenePolicy(title),
+    thresholdOptions: {
+      explicitBand: /双阈值|两个阈值|回差|滞回|上下限.{0,8}(?:启停|启动|停机|控制)|两限之间/.test(requirements),
+      explicitBoundary: /等于|相等|严格|恰好|刚好|边界|保持原|[<>=≤≥]|高于|低于|达到|超过|以下|以上/.test(requirements),
+    },
     demo,
     adc: adcRequirements(title,requirements),
     proximityDemo: positiveMention(title+'\n'+requirements,PIR_DEMAND),
@@ -223,8 +235,9 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
       offlineLocal: positiveMention(requirements,/(?:断网|掉线|联网失败|网络(?:中断|断开)|离线时|无网络).{0,16}(?:正常|继续|仍|也能|自动|运行|可用|工作|本地|可操作)/),
       watering: /浇水|灌溉|浇花/.test(title+requirements) && !/光照.{0,8}(?:联动|浇水条件)|光照充足|强光|弱光/.test(requirements),
       fillTank: /水箱|水位/.test(title) && positiveMention(requirements+' '+title,/补水|进水/),
+      constrainedButtons: /(?:[一二两三四五六七八九十\d]+|单|双|多)\s*(?:个|只|枚|路|组)?(?:独立|机械|轻触|实体)?(?:按键|按钮|键)|(?:按键|按钮|键数)\s*(?:数量|限制|不超过|为|共|×|x|\*)?\s*[一二两三四五六七八九十\d]|复用|共用|一键多用|矩阵键|键盘/.test(title+' '+requirements),
       manualPump: /水箱|水位|水泵|补水|浇水|灌溉/.test(title+' '+requirements) &&
-        positiveMention(title+'\n'+requirements,/(?:手动|按键|按钮).{0,8}(?:启停|开关|开启和关闭|启动和停止|控制)(?:水泵|泵|补水)|(?:水泵|补水).{0,4}手动(?:启停|开关|控制)/),
+        positiveMention(title+'\n'+requirements,/(?:手动|按键|按钮).{0,8}(?:启停|开关|开启和关闭|启动和停止|控制)(?:小?水泵|泵|补水)|(?:水泵|补水).{0,4}手动(?:启停|开关|控制)/),
       parking: /停车|车位|道闸/.test(title),
       curtain: /窗帘|晾衣/.test(title),
       medication: /药盒|服药/.test(title),
@@ -237,8 +250,11 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
     controller, display, cloudMode, cloudPlatforms,
     programmingSoftware: distinct(preferences.programmingSoftware),
     appSoftware, appMode, communicationMode, communicationAllowed, communication, modules, configurationIssues,
+    proximityPolarity: /高电平|低电平/.test(requirements),
+    phoneBluetooth: communication.required.includes('bluetooth') && positiveMention(title+'\n'+requirements,/手机|移动端/),
+    excludePhone: /(?:不要|不用|不使用|无需|禁止|不允许|不需要)(?:任何|使用|接入|连接|通过)?(?:手机|移动端)(?!\s*(?:APP|应用|软件))/i.test(requirements),
   };
-  policy.catalog = buildPartsSelection(title,requirements,policy);
+  policy.catalog = buildPartsSelection(title,requirements,policy,selection);
   return policy;
 }
 
@@ -451,6 +467,28 @@ function manualPumpStop(features){
   return positiveMention(features,toggle) || positiveMention(features,off);
 }
 
+function buttonCount(models,features){
+  const buttons=models.split('\n').filter(m=>/按键|按钮|键盘|触摸键|轻触开关/.test(m));
+  const single=buttons.length===1 && buttons[0].match(/^(?:独立)?(?:按键|按钮)(?:\s*[×x*]\s*(\d+))?$/i);
+  if(!single || /复用|共用|兼作|兼做|兼任|同一(?:个)?键|一键多用|虚拟按键|触摸屏|板载按键|手机按键|遥控器/.test(features))return null;
+  const names=new Set(features.match(/(?:设置|模式|启停|加|减|复位|消音|确认|取消)键/g));
+  if(single[1])for(const label of features.match(/(?:开帘|关帘|启动|停止|去皮|投喂|投食|计时|开灯|关灯|开关|停机|恢复|风扇|水泵)键/g)||[])names.add(label);
+  return {model:buttons[0],listed:Number(single[1] || 1),names};
+}
+
+// Only reconcile an unambiguous shortage of ordinary independent buttons
+// in a new draft. Never change fixed quantities or assume a shared button.
+export function prepareSchemeParts(result,policy,unlisted=null){
+  const issues=resolveParts(result,policy,unlisted);
+  if(Array.isArray(result.functions)) normalizeThresholds(result.functions,policy.thresholdOptions);
+  if(policy.requirements?.constrainedButtons || !Array.isArray(result.functions))return issues;
+  const count=buttonCount(result.devices.map(d=>d.model).join('\n'),result.functions.join('\n'));
+  if(count && count.names.size>count.listed && count.names.size<=6 && /[×x*]/.test(count.model)){
+    result.devices.find(d=>d.model===count.model).model='按键 ×'+count.names.size;
+  }
+  return issues;
+}
+
 function buttonIssues(models, features){
   const problems=[];
   const adjust=/(减|加)(?:号)?键(?:可|将|使|把|后|来|每次|用于|温度|报警|上限|下限|阈值|设定值|短按|长按|\s){0,7}(调高|提高|上调|调大|增加|调低|降低|下调|调小|减少)/g;
@@ -461,12 +499,8 @@ function buttonIssues(models, features){
   });
   if(clauses(features).some(reversed))
     problems.push('调节方向写反了。加键调高数值，减键调低数值，设置与报警消音使用不同模式或长短按区分');
-  const buttons=models.split('\n').filter(m=>/按键|按钮|键盘|触摸键|轻触开关/.test(m));
-  const singleLine=buttons.length===1 && buttons[0].match(/^(?:独立)?(?:按键|按钮)(?:\s*[×x*]\s*(\d+))?$/i);
-  if(singleLine && !/复用|共用|兼作|兼做|兼任|同一(?:个)?键|一键多用|虚拟按键|触摸屏|板载按键|手机按键|遥控器/.test(features)){
-    const names=new Set(features.match(/(?:设置|模式|启停|加|减|复位|消音|确认)键/g));
-    if(names.size>Number(singleLine[1] || 1))problems.push('按键数量和功能不一致。功能中出现'+[...names].join('、')+'。清单请写“按键 ×'+names.size+'”，若有复用则统一键名并说明复用关系');
-  }
+  const count=buttonCount(models,features);
+  if(count && count.names.size>count.listed)problems.push('按键数量和功能不一致。功能中出现'+[...count.names].join('、')+'。按实际操作分配按键，未限定数量时清单可写“按键 ×'+count.names.size+'”，若有复用则统一键名并说明复用关系');
   return problems;
 }
 
@@ -521,9 +555,9 @@ function implementationIssues(devices,functions,policy){
   if(/(?:按键|手动|按下|长按).{0,30}(?:清除|消除|解除|取消|复位).{0,6}(?:满溢|故障|超限|气体|烟雾|火灾|缺水)(?:提示|报警|警报)/.test(features) && !/异常解除后|恢复正常后|故障排除后|仍保留/.test(features))
     problems.push('异常持续期间手动按键只能消音，保留异常提示。输入恢复正常后才允许解除报警');
   if(needs.alarm && functions.some(t=>/MQ[- ]?\d|烟雾|气敏/i.test(t) && /(?:手指|白卡|手掌).{0,5}(?:靠近|贴近|遮挡)|(?:移开|拿开)(?:手指|白卡)/.test(t) && !TCRT.test(t)))
-    problems.push('气敏模块不是接近开关，不能靠手指、白卡演示。使用按键调低再恢复阈值');
-  if(needs.alarm && /MQ[- ]?\d/i.test(models) && !/调低|降低|低于当前|跨过|越过当前|小于当前|模拟报警|自检键|测试键|报警测试/.test(features))
-    problems.push('增加安全的重复演示方法：按键调低阈值至当前读数以下触发声光报警，调回后恢复。仅 DO 输出时用测试键验证报警逻辑');
+    problems.push('气敏模块不是接近开关，不能靠手指、白卡演示。使用按键调节阈值跨过当前读数再恢复');
+  if(needs.alarm && /MQ[- ]?\d/i.test(models) && !/调低|降低|调高|提高|低于当前|高于当前|跨过|越过当前|小于当前|模拟报警|自检键|测试键|报警测试/.test(features))
+    problems.push('演示时按实际报警方向让阈值跨过当前读数，触发后恢复原设置。仅 DO 输出时用测试键验证报警逻辑');
   if(needs.fan && /风扇|风机/.test(parts) && /风扇.{0,15}(?:反转|换向|切换转向)|(?:切换转向|换向|正反转).{0,12}风扇/.test(features))
     problems.push('普通调风课题只用单向启停和分档调速，不擅自增加风扇反转或改变送风方向');
   if(needs.bin && /满溢|垃圾.{0,4}满/.test(features) && /消音|解除蜂鸣器报警|按下.{0,10}停止报警/.test(features)
@@ -542,6 +576,8 @@ function implementationIssues(devices,functions,policy){
   if(needs.manualPump && !manualPumpStop(features))
     problems.push('用户要求手动开关泵，写清按键开泵与再次按键停泵，停泵后保持手动状态，切回自动才恢复自动控制');
   if(needs.parking)problems.push(...gateSequenceIssues(functions,models));
+  if (/停泵(?:风扇|风机)|停风扇水泵|关泵风扇|启泵风扇/.test(features))
+    problems.push('风扇与水泵的动作混在一起了。温度控制风扇时明确风扇的启停条件，湿度控制水泵时单独写清水泵的启停条件。');
   problems.push(...buttonIssues(models,features));
   problems.push(...keyActionIssues(functions));
   if(needs.parking && /满位|车位已满|剩余车位|余位|车位数/.test(features) && /抬杆|升杆|开闸|开启道闸/.test(features)
@@ -576,12 +612,16 @@ function implementationIssues(devices,functions,policy){
   }
   if(/(?:光敏|土壤|烟雾|水位|电位器|雨滴).{0,16}(?:5\s*V(?:的)?(?:模拟|AO)|(?:AO|模拟).{0,5}5\s*V).{0,8}直(?:连|接)/i.test(features) && /STM32|ESP32/i.test(mcu || ''))
     problems.push('不能把 5V 模拟输出直接送入 3.3V 主控的 ADC，需选兼容电平的模块或先分压适配');
+  const pumpModel=/水泵|微型泵|蠕动泵|抽水机|潜水泵|隔膜泵|循环泵|直流泵|抽水泵/;
+  if((policy.demo?.callsForPump || positiveMention(features,pumpAction)) && !pumpModel.test(models)
+    && !/模拟(?:水泵|开泵|泵)|(?:水泵|泵).{0,4}模拟/.test(features))
+    problems.push('开泵和停泵指令要有水泵与匹配驱动，不能漏列或换成加湿雾化器');
   const simpleParts=[
     [/蜂鸣器|蜂鸣提示/,/蜂鸣|声光报警|报警器|板载提示音/,'蜂鸣器'],
     [/风扇|风机/,/风扇|风机|直流(?:减速|小)?电机|马达/,'风扇'],
     [/加湿器|加湿片/,/加湿|雾化/,'加湿器'],
     [/光照(?:条件|强度|阈值|变化|检测|判断)|环境光(?:强|亮度)|光敏电阻/,/光敏|光照|光强|环境光|BH1750|GY[- ]?30|GY[- ]?302|TSL2561|GL55|光电二极管|光电三极管|光感/i,'光照采集模块'],
-    [/水泵|抽水泵/,/水泵|微型泵|蠕动泵|抽水机/,'水泵'],
+    [/水泵|抽水泵/,pumpModel,'水泵'],
     [/舵机/,/舵机|SG90|MG90|MG996/i,'舵机'],
     [/继电器/,/继电器/,'继电器'],
     [/按键|按钮/,/按键|按钮|键盘|键帽|触摸键|板载键|矩阵键|轻触开关/,'按键'],
@@ -589,7 +629,8 @@ function implementationIssues(devices,functions,policy){
     [/OLED/i,/OLED|SSD1306|SH1106/i,'OLED'],
   ];
   for(const [used,listedPart,label] of simpleParts){
-    if(positiveMention(features,used) && !listedPart.test(models) && !(label==='按键' && /板载按键|触摸屏|虚拟按键|手机按键|APP按键|按键控件|屏幕按键/i.test(all)))
+    const explicitlyNamed = devices.some(d=>policy.catalog?.explicitModels?.some(m=>compact(m)===compact(d.model)) && listedPart.test(d.role || ''));
+    if(positiveMention(features,used) && !listedPart.test(models) && !explicitlyNamed && !(label==='按键' && /板载按键|触摸屏|虚拟按键|手机按键|APP按键|按键控件|屏幕按键/i.test(all)))
       problems.push('功能使用'+label+'，请在器件清单写明实际模块或纠正功能描述');
   }
   const espWifi=/^ESP32(?![-_ ]?(?:H2|P4))/i.test(mcu || '');
@@ -597,11 +638,11 @@ function implementationIssues(devices,functions,policy){
     problems.push('ESP32 主控可直接使用片内 WiFi，删除重复的 ESP-01S 或 ESP8266 及其串口控制描述');
   if(!espWifi && positiveMention(features,TRANSPORTS[1][1]) && !/ESP[- ]?(?:0?1S|8266|32)|Wi-?Fi|无线局域网/i.test(models))
     problems.push('WiFi 功能缺少通信器件，按实际需求选 ESP-01S 或删除不需要的联网功能');
-  if(!/^ESP32(?![-_ ]?(?:S2|P4))/i.test(mcu || '') && positiveMention(features,TRANSPORTS[0][1]) && !TRANSPORTS[0][1].test(models))
+  if(!/^ESP32(?![-_ ]?(?:S2|P4))/i.test(mcu || '') && positiveMention(features,TRANSPORTS[0][1]) && !TRANSPORTS[0][1].test(models) && !policy.modules?.bluetooth?.explicit)
     problems.push('蓝牙功能缺少蓝牙器件，核对 HC-05 或明确指定的蓝牙模块');
   const motor=/直流(?:减速|小)?电机|直流马达|TT马达|直流有刷/i;
   const driver=/TB6612|L298|DRV88|L9110|L293|MOS\s*(?:管|FET)|驱动板|驱动模块|驱动芯片|自带驱动|内置驱动|继电器|三极管/i;
-  if(/水泵/.test(models) && !driver.test(parts) && !/驱动|开关管|开关模块|控制板|泵控/i.test(parts))
+  if(pumpModel.test(models) && !driver.test(parts) && !/驱动|开关管|开关模块|控制板|泵控/i.test(parts))
     problems.push('水泵必须有匹配的驱动，低压小泵启停可用继电器或 MOS 驱动模块');
   if(/继电器/.test(models) && !/MOS|TB6612|驱动板|调速模块|PWM风扇|四线风扇|变频/i.test(parts)
     && /继电器.{0,15}(?:PWM|调速|调光|占空比)|PWM.{0,12}继电器/i.test(features))
@@ -622,8 +663,11 @@ export function schemeResultIssues(result, policy) {
   const deviceText = devices.map(device => `${device.model || ''}（${device.role || ''}）`).join('\n');
   const functionText = functions.join('\n');
   const allText = `${deviceText}\n${functionText}`;
+  issues.push(...thresholdIssues(functions));
   issues.push(...implementationIssues(devices,functions,policy));
   issues.push(...catalogIssues({devices,functions},policy));
+  const omitted = missingExplicitModels(devices, policy);
+  if (omitted.length) issues.push('器件清单缺少指定型号 '+omitted.join('、')+'。请按要求保留指定型号，并同步修正相关功能，不能换成同类器件');
   issues.push(...demoIssues({devices,functions},policy));
   const conversion=adcPlan(result,policy);
   if(conversion?.digitalOnly){
@@ -751,10 +795,14 @@ export function schemeResultIssues(result, policy) {
     // A browser or existing BLE terminal does not imply custom app development.
     const appFeatures=functions.filter(line=>{
       if (/APP|小程序|Android|客户端|移动应用|手机应用/i.test(line)) return true;
+      if (policy.excludePhone || !policy.communicationAllowed) return true;
       const web=(policy.communication.required.includes('wifi') || /Wi-?Fi|局域网|热点/i.test(line))
-        && /浏览器|网页|Web\s*页面|(?:局域网|热点|本地|设备端|Wi-?Fi).{0,10}页面/i.test(line);
+        && /浏览器|网页|Web\s*页面|(?:局域网|热点|本地|设备端|Wi-?Fi).{0,10}页面|手机(?:端)?(?:连[接上]|接入|加入|通过).{0,16}(?:Wi-?Fi|热点|局域网|无线网络)/i.test(line);
       const terminal=/(?:蓝牙|\bBLE\b).{0,8}(?:调试终端|调试助手|调试工具|串口终端|扫描工具)/i.test(line);
-      return !web && !terminal;
+      // A readout on a phone over a requested Bluetooth connection
+      // does not by itself require developing a dedicated mobile app.
+      const phoneLink=policy.phoneBluetooth && TRANSPORTS[0][1].test(line) && /手机|移动端/.test(line);
+      return !web && !terminal && !phoneLink;
     }).join('\n');
     if (policy.cloudMode === 'none' && positiveMention(appFeatures, APP_USAGE)) issues.push('未选择APP且附加要求未要求APP，不得自动加入手机APP或小程序功能');
   }

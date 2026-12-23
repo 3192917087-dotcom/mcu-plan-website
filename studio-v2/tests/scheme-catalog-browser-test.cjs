@@ -6,6 +6,15 @@ studio.hash = 'projects';
 const mockUrl = 'https://mock-api.example/v1/chat/completions';
 const title = '基于STM32的温室自动浇水系统';
 const requirements = '检测土壤湿度，按键控制水泵，显示湿度';
+const scaleRequirements = '称重、去皮和单位切换';
+const wateringBrief = {
+  required: ['采集并显示土壤湿度'], excluded: [], optional: [],
+  controls: ['按键控制水泵'], explicitModels: [],
+};
+const scaleBrief = {
+  required: ['称重'], excluded: [], optional: [],
+  controls: ['去皮', '单位切换'], explicitModels: [],
+};
 
 function sample(sensor) {
   return {
@@ -49,7 +58,8 @@ async function checkPreview(page) {
   await preview.locator('li').first().waitFor();
   const text = await preview.innerText();
   assert.doesNotMatch(text, /SEN0193|电容式/i);
-  assert.match(text, /YL-69\s*电阻式土壤湿度模块/i);
+  assert.match(text, /YL-69（土壤湿度）/i);
+  assert.equal(await preview.locator('span[title="YL-69 电阻式土壤湿度模块"]').count(),1);
   assert.match(text, /3\.3\s*V\s*继电器/i);
   assert.match(text, /5\s*V\s*直流水泵/i);
   assert.match(text, /0\.96\s*英?寸\s*OLED/i);
@@ -66,7 +76,7 @@ async function checkPreview(page) {
     const context = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
     await context.addInitScript(apiUrl => {
       localStorage.setItem('mcu-paper-studio-v2.api-settings', JSON.stringify({
-        provider: 'compatible', apiUrl, apiKey: 'local-test-key', chatModel: 'test-model',
+        provider: 'compatible', apiUrl, apiKey: 'local-test-key', chatModel: 'test-model', reasoningModel: 'test-reasoning',
       }));
       // Record committed schemes, including any rejected candidate briefly saved before a retry.
       window.savedSchemes = [];
@@ -82,6 +92,7 @@ async function checkPreview(page) {
     }, mockUrl);
 
     const requests = [];
+    const intents = [];
     const errors = [];
     let blockedPosts = 0;
     await context.route('**/*', route => {
@@ -103,11 +114,14 @@ async function checkPreview(page) {
         blockedPosts++;
         return route.abort();
       }
-      const { messages } = request.postDataJSON();
+      const { messages, model } = request.postDataJSON();
       let content = '连接正常';
-      if (messages?.[0]?.content.includes('你是单片机项目方案设计工程师')) {
+      if (messages?.[0]?.content.includes('你负责理解单片机方案的附加要求')) {
+        intents.push({ model, input: messages[1].content, draftsBefore: requests.length });
+        content = JSON.stringify(intents.length === 1 ? wateringBrief : scaleBrief);
+      } else if (messages?.[0]?.content.includes('你是单片机项目方案设计工程师')) {
         requests.push(messages);
-        content = JSON.stringify(requests.length === 1 ? wrong : requests.length === 2 ? correct : scale);
+        content = JSON.stringify(requests.length === 1 ? wrong : requests.length === 2 ? correct : requests.length === 3 ? scale : {...scale,devices:[...scale.devices,{model:'ZL-999-B 称盘底座',role:'固定秤盘'}]});
       }
       return route.fulfill({
         headers: { 'access-control-allow-origin': studio.origin },
@@ -131,6 +145,15 @@ async function checkPreview(page) {
     await page.locator('#scheme-status').filter({ hasText: '已生成' }).waitFor();
 
     assert.equal(requests.length, 2, 'SEN0193 should trigger exactly one correction');
+    assert.equal(intents.length, 1, 'a retry must reuse the first interpretation');
+    assert.equal(intents[0].draftsBefore, 0);
+    assert.equal(intents[0].model, 'test-reasoning');
+    assert.ok(intents[0].input.includes(requirements));
+    for (const messages of requests) {
+      const input = JSON.parse(messages[1].content);
+      assert.equal(input.additionalRequirements, requirements, 'keep the original wording');
+      assert.deepEqual(input.requirementBrief, wateringBrief, 'both drafts use the interpretation');
+    }
     assert.match(JSON.stringify(requests[0]), /YL-69/i, 'the initial prompt should include the catalog preference');
     assert.match(JSON.stringify(requests[1]), /SEN0193/i, 'the retry should identify the rejected sensor');
     const saved = await page.evaluate(() => window.savedSchemes);
@@ -140,26 +163,56 @@ async function checkPreview(page) {
     assert.match(saved[0].structured.functions[0], /YL-69/i);
     assert.match(saved[0].text, /YL-69/i);
     const beforeReload = await checkPreview(page);
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.schemeClip=text;}}}));
+    await page.locator('#btn-copy-scheme').click();
+    assert.equal(await page.evaluate(()=>window.schemeClip),saved[0].text);
+    assert.match(saved[0].text,/湿度检测：.*YL-69/);
+    assert.match(saved[0].text,/水泵控制：.*水泵/);
+    assert.match(saved[0].text,/继电器（水泵控制）/);
     await page.reload();
     await page.locator('[data-scheme-step="result"]').first().click();
     assert.equal(await checkPreview(page), beforeReload);
     assert.equal(requests.length, 2, 'reload should use the saved scheme');
     await page.locator('[data-scheme-step="input"]').first().click();
     await page.locator('#scheme-title-input').fill(scale.title);
-    await page.locator('#scheme-requirements').fill('称重、去皮和单位切换');
+    await page.locator('#scheme-requirements').fill(scaleRequirements);
     await page.locator('#scheme-form button[type="submit"]').click();
     const parts = page.locator('#scheme-preview p').filter({ hasText: 'HX711' });
     await parts.waitFor({ timeout: 10000 });
     assert.equal(requests.length, 3, 'a split kit must be merged without another model call');
+    assert.equal(intents.length, 2, 'new requirements need their own interpretation');
+    assert.equal(intents[1].draftsBefore, 2);
+    assert.ok(intents[1].input.includes(scaleRequirements));
+    const newInput = JSON.parse(requests[2][1].content);
+    assert.equal(newInput.additionalRequirements, scaleRequirements);
+    assert.deepEqual(newInput.requirementBrief, scaleBrief);
     const kit = await parts.innerText();
     assert.equal(kit.match(/HX711模块/g)?.length, 1);
     assert.doesNotMatch(kit, /称重梁|称重传感器|×711/);
     await page.reload();
     await page.locator('[data-scheme-step="result"]').first().click();
     assert.equal(await parts.innerText(), kit);
+    await page.locator('[data-scheme-step="input"]').first().click();
+    await page.locator('#scheme-requirements').fill('');
+    await page.locator('#scheme-form button[type="submit"]').click();
+    await page.locator('.scheme-part-note').waitFor({state:'attached'});
+    assert.equal(requests.length,5);
+    assert.equal(intents.length, 2, 'title-only generation and correction must skip interpretation');
+    for (const messages of requests.slice(3)) {
+      assert.ok(!JSON.parse(messages[1].content).requirementBrief, 'do not reuse stale requirements');
+    }
+    assert.match(await page.locator('.scheme-part-note').textContent(),/ZL-999-B/);
+    assert.equal(await page.locator('#scheme-status.is-danger,#scheme-preview [role=alert]').count(),0);
+    assert.doesNotMatch(await page.locator('#scheme-preview').textContent(),/catalog.options/);
+    assert.doesNotMatch(await page.evaluate(()=>window.savedSchemes.at(-1).text),/采购前|选型表外/);
+    await page.setViewportSize({width:390,height:850});
+    await page.reload();
+    await page.locator('[data-scheme-step="result"]').first().click();
+    await page.locator('.scheme-part-note').waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
     assert.equal(blockedPosts, 0);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ status: 'passed', checks: ['catalog-prompt', 'soil-sensor-retry', 'saved-result', 'reload', 'HX711-kit'], mockGenerations: requests.length, paidApiCalls: 0 }));
+    console.log(JSON.stringify({ status: 'passed', checks: ['intent-once', 'title-only', 'catalog-prompt', 'soil-sensor-retry', 'saved-result', 'reload', 'HX711-kit'], mockIntents: intents.length, mockGenerations: requests.length, paidApiCalls: 0 }));
   } finally {
     await browser.close();
   }

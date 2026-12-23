@@ -8,6 +8,7 @@ export const AI_SCHEMAS = Object.freeze({
   'outline-mapping': object({summary:text,referenceUsage:array(object({referenceId:text,action:text,sections:texts,reason:text}))}),
   'reference-outline': object({outlineText:text,warnings:texts}),
   motivation: object({ text }),
+  'scheme-intent': object({ required:texts, excluded:texts, optional:texts, controls:texts, explicitModels:texts }),
   scheme: object({ title: text, devices: array(device), functions: texts }),
   import: object({ title: text, devices: array(device), functions: texts, sourceNotes: text }),
   hardware: object({

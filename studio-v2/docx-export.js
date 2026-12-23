@@ -1412,12 +1412,21 @@ async function buildSchemeDocx(input = {}) {
   const title = cleanText(input.title || '单片机项目设计方案', 300);
   const devices = (Array.isArray(input.devices) ? input.devices : []).map(item => ({ model: cleanText(item?.model, 200), role: cleanText(item?.role, 200).replace(/^(?:外设|外围设备|外围器件)$/,'') })).filter(item => item.model);
   const functions = (Array.isArray(input.functions) ? input.functions : []).map(item => cleanText(typeof item === 'string' ? item : item?.name || item?.description, 1000)).filter(Boolean);
+  const groups = Array.isArray(input.groups) ? input.groups : [];
+  const labelWidth = 120 + 240 * Math.min(10,Math.max(4,...groups.map(g=>String(g.heading||g.label||'').length)));
+  const grouped = groups.flatMap(group=>
+    (Array.isArray(group.lines)?group.lines:[]).map((line,index)=>new Paragraph({
+      style:'Normal',indent:{left:labelWidth,hanging:labelWidth},spacing:{before:index===0?100:0,after:0},
+      tabStops:[{type:'left',position:labelWidth}],
+      children:[...(index===0?[bodyRun(cleanText(group.heading||group.label,12),{bold:true})]:[]),
+        new TextRun({children:[new Tab()]}),bodyRun(cleanText(line,1000))],
+    })));
   const children = [
     new Paragraph({ style: 'ThesisSchemeTitle', children: [bodyRun(title)] }),
     headingParagraph('器件', 2),
-    bodyParagraph(devices.map(item => `${item.model}${item.role ? `  （${item.role}）` : ''}`).join('，') || '器件清单待补充。'),
+    new Paragraph({style:'Normal',indent:{firstLine:0},children:[bodyRun(devices.map(item => item.model+(item.role?'（'+item.role+'）':'')).join('、') || '器件清单待补充。')]}),
     headingParagraph('功能', 2),
-    ...(functions.length ? functions.map(item => listParagraph(item, true)) : [bodyParagraph('功能要求待补充。')]),
+    ...(grouped.length ? grouped : functions.length ? functions.map(item => listParagraph(item, true)) : [bodyParagraph('功能要求待补充。')]),
   ];
   const doc = new Document({
     creator: '单片机方案与论文工作台',

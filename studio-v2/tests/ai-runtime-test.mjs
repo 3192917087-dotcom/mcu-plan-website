@@ -34,6 +34,8 @@ const kimiPayload = buildAiPayload(kimi, messages, { task: 'motivation', maxToke
 check(kimiPayload.stream && kimiPayload.reasoning_effort === 'low' && kimiPayload.temperature === 1, 'K3参数正确');
 check(!('max_tokens' in kimiPayload) && !('thinking' in kimiPayload), 'K3不使用废弃输出参数或关闭思考');
 check(kimiPayload.response_format.json_schema.strict === true, '关键任务使用严格Schema');
+const intentPolicy = requestPolicy(deepseek, {requestLabel:'理解方案附加要求', reasoning:true,jsonMode:true});
+check(intentPolicy.task==='scheme-intent' && intentPolicy.attempts===1,'附加要求理解使用独立任务，失败时直接按原文生成');
 const dsPayload = buildAiPayload(deepseek, messages, { reasoning: false, jsonMode: true, maxTokens: 7000 });
 check(!dsPayload.stream && dsPayload.thinking.type === 'disabled' && dsPayload.max_tokens === 7000, 'DeepSeek保留非流式和任务思考开关');
 check(dsPayload.response_format.type === 'json_object', 'DeepSeek保留JSON模式');

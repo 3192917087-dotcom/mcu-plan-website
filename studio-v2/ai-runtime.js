@@ -13,6 +13,7 @@ export function taskFromLabel(label = '', jsonMode = false) {
   if (/格式修复/.test(label)) return 'json-repair';
   if (/统一资料|项目理解/.test(label)) return 'brief';
   if (/方案资料分析/.test(label)) return 'import';
+  if (/理解方案附加要求/.test(label)) return 'scheme-intent';
   if (/参考目录/.test(label)) return 'reference-outline';
   if (/器件|引脚/.test(label)) return 'hardware';
   if (/论文结构/.test(label)) return 'outline';
@@ -46,7 +47,8 @@ export function requestPolicy(config, options = {}) {
     completionTokens: kimi ? Math.min(65536, Math.max(4096, finalTokens + reasoningReserve)) :
       deepseek && options.reasoning ? Math.min(65536, finalTokens + reasoningReserve) : finalTokens,
     timeoutMs, idleTimeoutMs: kimi ? 90000 : timeoutMs,
-    attempts: kimi ? 3 : 2, stream: kimi || (deepseek && longText),
+    // Optional interpretation can fall back to the original user text.
+    attempts: task === 'scheme-intent' ? 1 : kimi ? 3 : 2, stream: kimi || (deepseek && longText),
   };
 }
 

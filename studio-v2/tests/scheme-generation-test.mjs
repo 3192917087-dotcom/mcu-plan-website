@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from '../scheme-policy.js';
-import { buildSchemeMessages } from '../prompts.js';
+import { buildSchemeMessages, buildSchemeIntentMessages } from '../prompts.js';
 import { parseDeviceLine } from '../hardware-models.js';
 
 const preferences = { controller: 'STM32F103C8T6', display: '0.96寸OLED', cloudPlatforms: [], programmingSoftware: ['Keil 5', 'STM32CubeMX'], appSoftware: [] };
@@ -129,18 +129,25 @@ assert.ok(messages[0].content.includes('点灯科技 Blinker'));
 const appSource = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const normalizers = appSource.slice(appSource.indexOf('function sanitizeTechnicalText'), appSource.indexOf('function escapeHtml'));
 const generator = appSource.slice(appSource.indexOf('async function generateScheme('), appSource.indexOf('async function copyScheme('));
-async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '', duringGeneration } = {}) {
-  const requests = [], saves = [], notifications = [];
+async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '', duringGeneration, duringIntent, intent = null } = {}) {
+  const requests = [], saves = [], notifications = [], intents = [], draftOptions = [];
   const submit = { disabled: false, setAttribute() {}, removeAttribute() {}, textContent: '' };
   const status = {};
   const context = vm.createContext({
     project: { title: '环境监测', scheme: { title: '环境监测', requirements, countMode: mode, functionCount: count, preferences: selected, structured: oldScheme, text: oldScheme ? '原来的方案' : '', status: oldScheme ? 'ready' : 'empty' } },
     requestController: null, requestTask: '', schemeStep: 'input', AbortController, materialImportTasks: new Set(),
-    parseDeviceLine, buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages },
+    parseDeviceLine, buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages, buildSchemeIntentMessages }, parseJsonResponse: JSON.parse,
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: id => id === 'scheme-preview' ? {replaceChildren(node){status.detail=node.textContent},prepend(node){status.detail=node.textContent}} : status,
     document:{createElement(){return {setAttribute(){}}}},
-    async callAi(messages) { duringGeneration?.(context.project); requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },
+    async callAi(messages,options) {
+      if(options.task==='scheme-intent'){
+        intents.push({input:JSON.parse(messages[1].content),options});
+        duringIntent?.(context.project);
+        if(intent instanceof Error)throw intent;
+        return typeof intent==='string'?intent:JSON.stringify(intent);
+      }
+      draftOptions.push(options); duringGeneration?.(context.project); requests.push(JSON.parse(messages[1].content)); return JSON.stringify(responses[Math.min(requests.length - 1, responses.length - 1)]); },
     parseAiJson: async raw => JSON.parse(raw),
     schemeText: result => JSON.stringify(result),
     persistProject: async () => saves.push(context.project.scheme.text),
@@ -151,7 +158,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
   assert.equal(submit.disabled, false);
   assert.equal(context.requestController, null);
   assert.equal(context.requestTask, '');
-  return { context, requests, saves, notifications };
+  return { context, requests, saves, notifications, intents, draftOptions };
 }
 
 let run = await runGeneration([scheme(5), scheme(7)]);
@@ -279,3 +286,181 @@ assert.match(run.saves[0],/白卡/);
 for(const text of ['使用舵机打开桶盖','按下按键关闭风扇','通过扬声器播报温度','条件恢复时报警复位'])assert.equal(run.context.isValidSchemeFunction(text),true,text);
 for(const text of ['智能管理','提供智能控制功能','使用GPIO实现按键消抖','用Keil烧录程序'])assert.equal(run.context.isValidSchemeFunction(text),false,text);
 console.log('ADC repair, previous results, demo, input changes and action filters passed');
+
+// An unknown optional module does not veto a usable design. A real conflict still does.
+const rare=scheme();
+rare.devices.push({model:'XYZ936 节点板',role:'状态记录'});
+run=await runGeneration([rare]);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+assert.equal(run.context.project.scheme.status,'ready');
+assert.deepEqual([...run.context.project.scheme.structured.unlisted],['XYZ936 节点板']);
+assert.equal(run.notifications.some(n=>n.kind==='error'||n.message.includes('catalog.options')),false);
+run=await runGeneration([rare,scheme()]);
+assert.equal(run.requests.length,2);
+assert.equal(run.context.project.scheme.structured.unlisted,undefined);
+run=await runGeneration([rare,invalid]);
+assert.equal(run.requests.length,2);
+assert.equal(run.context.project.scheme.structured.unlisted[0],'XYZ936 节点板');
+assert.doesNotMatch(run.saves[0],/ADC0832/);
+run=await runGeneration([invalid]);
+assert.equal(run.saves.length,0);
+assert.ok(run.notifications.some(n=>n.kind==='error'&&!n.message.includes('catalog.options')));
+const n=run.context;
+assert.equal(n.normalizeSchemeFunctionText('0.96英寸OLED显示当前温度。'),'0.96英寸OLED显示当前温度');
+assert.equal(n.normalizeSchemeFunctionText('3.3 V继电器控制水泵通断'),'3.3 V继电器控制水泵通断');
+assert.equal(n.normalizeSchemeFunctionText('1. 0.96寸OLED显示温度'),'0.96寸OLED显示温度');
+assert.equal(n.normalizeSchemeFunctionText('1.采用按键设置温度'),'采用按键设置温度');
+assert.equal(n.normalizeSchemeFunctions(['SG90按设定间隔自动投食一次，按键可手动投食','按加键提高亮度，按减键降低亮度']).length,2);
+for(const model of ['继电器模块（5V）','LED灯（红色）','水泵（5V）×2','按键（三个）','蜂鸣器（3.3V）','RGB三色LED（共阳）','0.96寸OLED（IIC）']) {
+  assert.equal(n.normalizeSchemeDevice({model,role:'负载'},true).model,model);
+}
+const wifiOnly=buildSchemePolicy({functionCount:8,preferences:{...preferences,communicationMode:'wifi'},requirements:'只在局域网查看环境数据，不开发APP'});
+const hotspot={...cloudScheme,functions:[...functions.slice(0,7),'手机连接ESP-01S热点后查看温湿度和土壤湿度数据，断网后本地控制继续运行']};
+assert.deepEqual(schemeResultIssues(hotspot,wifiOnly),[]);
+assert.ok(schemeResultIssues({...hotspot,functions:[...functions.slice(0,7),'手机APP连接ESP-01S热点后查看温湿度']},wifiOnly).some(s=>s.includes('APP')));
+const overkeys=scheme();overkeys.devices.find(d=>d.model==='按键').model='按键 ×3';
+overkeys.functions[4]='加键和减键设置阈值，开帘键开帘、关帘键关帘，停止键停机';
+assert.ok(schemeResultIssues(overkeys,policy).some(s=>s.includes('按键数量')));
+
+const fanOnly = {devices:[],functions:['温度超限时启动风扇，降温后停泵风扇','低水位时先停泵风扇再启动风扇']};
+n.prepareSchemeDemo(fanOnly,policy);
+assert.equal(fanOnly.functions[0],'温度超限时启动风扇，降温后关闭风扇');
+assert.equal(fanOnly.functions[1],'低水位时先停泵风扇再启动风扇');
+
+// Generated labels belong to the view, not to the functional evidence.
+const customSensor=scheme();
+customSensor.devices[1]={model:'SHT45',role:'温湿度'};
+customSensor.functions[0]='【环境检测】SHT45采集室内温湿度，主控刷新读数并与设定阈值比较。';
+customSensor.functions.splice(1,0,'【供电说明】使用10 kΩ上拉电阻保证通信稳定');
+customSensor.functions[2]='【屏幕显示】'+customSensor.functions[2];
+const sensorRequirements='请使用 SHT45 温湿度传感器，不用 DHT11。';
+run=await runGeneration([scheme(),customSensor],{requirements:sensorRequirements});
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+const kept=run.context.project.scheme.structured;
+assert.deepEqual([...kept.specifiedOffCatalog],['SHT45']);
+assert.equal(kept.functions.length,8);
+assert.ok(kept.functions[0].startsWith('SHT45采集'));
+assert.ok(kept.functions.every(f=>!f.includes('【')));
+assert.deepEqual([...kept.functionTitles].slice(0,2),['环境检测','屏幕显示']);
+assert.ok(kept.devices.some(d=>d.model==='SHT45'));
+run=await runGeneration([scheme()],{requirements:sensorRequirements,oldScheme:scheme()});
+assert.equal(run.requests.length,3);
+assert.equal(run.saves.length,0);
+assert.equal(run.context.project.scheme.text,'原来的方案');
+assert.ok(run.notifications.some(t=>t.message.includes('SHT45')));
+for(const requirements of ['指定 XYZ-123 蓝牙模块','蓝牙模块使用XYZ-123','将 XYZ-123 作为蓝牙模块']){
+  const customPolicy=buildSchemePolicy({preferences,requirements});
+  assert.deepEqual(customPolicy.modules.bluetooth.models,['XYZ-123'],requirements);
+  const custom={...bluetoothScheme, devices:[...scheme().devices,{model:'XYZ-123',role:'蓝牙通信'}],functions:[...functions.slice(0,7),'手机通过蓝牙读取环境数据，可下发风扇开关指令并接收状态']};
+  assert.deepEqual(schemeResultIssues(custom,customPolicy),[],requirements);
+}
+
+const keyboard=scheme();
+keyboard.devices.find(d=>d.model==='按键').model='按键 ×2';
+keyboard.functions[4]='【阈值设置】按设置键进入调整状态，加键调高阈值，减键调低，长按设置键保存并退出。';
+run=await runGeneration([keyboard]);
+assert.equal(run.requests.length,1);
+assert.ok(run.context.project.scheme.structured.devices.some(d=>d.model==='按键 ×3'));
+const restricted=structuredClone(keyboard);
+prepareSchemeParts(restricted,buildSchemePolicy({requirements:'只用两个按键切换和调节'}));
+assert.ok(restricted.devices.some(d=>d.model==='按键 ×2'));
+assert.ok(schemeResultIssues(restricted,policy).some(t=>t.includes('按键数量')));
+assert.deepEqual(Array.from(run.context.schemeFunctionDiagnostics(['“自动调光” 光照低于阈值时调高灯光亮度']).titles),['自动调光']);
+
+const incompleteSettings=scheme();
+incompleteSettings.functions[4]='【调节阈值】设置模式下按键调节温度阈值，完成后长按保存退出。';
+run=await runGeneration([incompleteSettings,keyboard]);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+assert.equal(run.context.project.scheme.structured.functionTitles[4],'阈值设置');
+run=await runGeneration([incompleteSettings,scheme(1)]);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1,'a rejected wording revision cannot discard the valid original');
+assert.equal(run.context.project.scheme.structured.functionTitles[4],'调节阈值');
+for(const line of ['自动模式下控制风扇，手动模式下按模式键返回自动','按键可强制常亮，按下返回自动']){
+  assert.equal(run.context.schemeClarityIssues({functions:[line]},'可以强制开关灯').length,1);
+}
+
+assert.equal(run.context.schemeClarityIssues({functions:['自动控制风扇和水泵，手动时启停当前负载']}).length,1);
+
+const colonFeatures = run.context.schemeFunctionDiagnostics(['自动调光：光照低于阈值时调高灯光亮度','语音控制: 识别“开灯”指令时点亮白色LED']);
+assert.deepEqual([...colonFeatures.titles],['自动调光','语音控制']);
+assert.equal(colonFeatures.valid[1],'识别“开灯”指令时点亮白色LED');
+
+const requestText='之前那版做的是用 TMP117。这次型号随便，按键调节阈值。';
+const brief={required:['按键调节阈值'],excluded:[],optional:['之前那版做的是用 TMP117'],controls:['加减键调节阈值'],explicitModels:[]};
+run=await runGeneration([scheme(1),scheme()],{requirements:requestText,intent:brief});
+assert.equal(run.intents.length,1);
+assert.equal(run.intents[0].options.reasoning,true);
+assert.deepEqual(run.draftOptions.map(o=>o.reasoning),[false,true]);
+assert.equal(run.intents[0].input.additionalRequirements,requestText);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+for (const request of run.requests) {
+  assert.deepEqual(request.requirementBrief,brief);
+  assert.equal(request.additionalRequirements,requestText);
+  assert.equal(request.resolvedConstraints.catalog.explicitModels.includes('TMP117'),false);
+}
+for (const requirements of ['','  ','无','无附加要求。','按题目生成']){
+  run=await runGeneration([scheme()],{requirements});
+  assert.equal(run.intents.length,0);
+  assert.equal(run.requests.length,1);
+}
+for(const intent of ['malformed',{},new Error('intent unavailable')]){
+  run=await runGeneration([scheme()],{requirements:'请使用按键设置阈值',intent});
+  assert.equal(run.saves.length,1);
+  assert.equal(run.requests[0].requirementBrief,undefined);
+}
+run=await runGeneration([scheme()],{requirements:'按键调阈值',intent:brief,duringIntent:p=>{p.scheme.requirements='用户已修改'}});
+assert.equal(run.requests.length,0);
+assert.equal(run.saves.length,0);
+for(const intent of [Object.assign(new Error('不可用'),{status:401}),Object.assign(new Error('主动中止'),{name:'AbortError'})]){
+  run=await runGeneration([scheme()],{requirements:'按键调阈值',intent});
+  assert.equal(run.requests.length,0);
+  assert.equal(run.saves.length,0);
+}
+run=await runGeneration([customSensor],{requirements:sensorRequirements,intent:{...brief,optional:['SHT45'],explicitModels:['SHT45','SHT4','XYZ-1089']}});
+assert.deepEqual(run.requests[0].requirementBrief.explicitModels,['SHT45']);
+assert.equal(run.saves.length,1);
+assert.deepEqual(buildSchemePolicy({requirements:'必须使用SHT45',requirementBrief:{...brief,optional:['SHT45']}}).catalog.explicitModels,['SHT45']);
+console.log('Scheme interpretation, title-only path, input changes, fallback and stale requests passed');
+
+const phonePolicy = buildSchemePolicy({preferences, requirements:'手机蓝牙只看风扇档位，不能从手机调速，不需要联网。'});
+const readOnly = {...bluetoothScheme, functions:[...functions.slice(0,7),'手机通过 HC-05 蓝牙连接后，可读取当前风扇档位，手机端不提供调速指令']};
+assert.ok(!schemeResultIssues(readOnly,phonePolicy).some(s=>s.includes('未选择APP')));
+assert.ok(schemeResultIssues({...readOnly,functions:[...functions.slice(0,7),'用户通过蓝牙连接自制手机APP进行控制']},phonePolicy).some(s=>s.includes('未选择APP')));
+
+const duplicateRelays={devices:[{model:'3.3 V 继电器 ×2',role:'风扇控制'},{model:'3.3 V 继电器 ×2',role:'水泵控制'}],functions:['分别启停风扇和水泵']};
+assert.equal(run.context.schemeClarityIssues(duplicateRelays).length,1);
+assert.equal(run.context.schemeClarityIssues(duplicateRelays,'每组双路控制').length,0);
+
+// Saved prose can have its own colon. Reopening the project must be idempotent.
+const parsedOnce=run.context.schemeFunctionDiagnostics(['【屏幕显示】OLED显示：温度 30°C，湿度 50%','【阈值设置】温度上限：30℃，按键可调节']);
+assert.equal(parsedOnce.valid.length,2);
+const reopened=run.context.schemeFunctionDiagnostics(parsedOnce.valid,parsedOnce.titles);
+assert.deepEqual(reopened.valid,parsedOnce.valid);
+assert.deepEqual(reopened.titles,parsedOnce.titles);
+assert.equal(run.context.schemeFunctionDiagnostics(['OLED显示：温度 30°C，湿度 50%']).valid[0],'OLED显示：温度 30°C，湿度 50%');
+const singleSwitch=scheme();
+singleSwitch.functions[3]='【风扇控制】温度高于上限启动风扇，降至上限以下停止，两限之间保持原状态';
+run=await runGeneration([singleSwitch]);
+assert.equal(run.requests.length,1);
+assert.match(run.context.project.scheme.structured.functions[3],/回落至上限或以下停止/);
+assert.doesNotMatch(run.context.project.scheme.structured.functions[3],/两限/);
+const overlap=scheme();
+overlap.functions[3]='【风扇控制】温度超过30℃启动风扇，低于35℃停止风扇';
+run=await runGeneration([overlap,scheme()]);
+assert.equal(run.requests.length,2);
+assert.equal(run.saves.length,1);
+run=await runGeneration([overlap],{oldScheme:scheme()});
+assert.equal(run.saves.length,0);
+assert.equal(run.context.project.scheme.text,'原来的方案');
+
+const sixKeys=scheme();
+sixKeys.devices.find(d=>d.model==='按键').model='按键 ×5';
+sixKeys.functions[4]='自动模式下长按设置键进入设置模式，加键调高、减键调低温度，确认键保存，取消键放弃，报警时按消音键静音';
+prepareSchemeParts(sixKeys,policy);
+assert.ok(sixKeys.devices.some(d=>d.model==='按键 ×6'));
+assert.ok(run.context.schemeClarityIssues({functions:['自动模式下，低于下限调亮','手动模式下调节亮度，长按模式键返回自动模式','短按模式键切换上下限，长按模式键保存']}).some(t=>t.includes('从自动进入手动')));

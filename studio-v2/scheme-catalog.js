@@ -1,4 +1,4 @@
-import { allowDemoPart, partPreference, partSuffix, prepareDemoParts } from './scheme-demo.js?v=20261222-3';
+import { allowDemoPart, partPreference, partSuffix, prepareDemoParts } from './scheme-demo.js?v=20261223-9';
 // New schemes only. Do not reinterpret imported schematics or saved projects.
 import { SCHEME_PARTS } from './scheme-parts-data.js?v=20261221-4';
 
@@ -14,23 +14,84 @@ for (const row of SCHEME_PARTS) {
     if (!byName.has(key(name))) byName.set(key(name), row);
   }
 }
-const requestCodes = text => [...String(text).matchAll(/(?<![a-z0-9])(?:[a-z]{1,12}[-_ ]?\d[a-z0-9]*(?:[-_][a-z0-9]+)*|28BYJ[-_ ]?48)(?![a-z0-9])/gi)];
-function specifiedCodes(title, requirements) {
-  const result = new Set();
+// Keep the whole part number. JSN-SR04T is not an SR04T, and DS18B20-PRO
+// must not be folded into the catalogue's regular DS18B20 probe.
+const requestCodes = text => [...String(text).normalize('NFKC').replace(/[‐‑–—]/g,'-')
+  .matchAll(/(?<![a-z0-9])(?:[a-z]{1,12}(?:[-_][a-z]{1,12})*|\d{1,3}[a-z]{1,6})[-_ ]?\d[a-z0-9]*(?:[-_][a-z0-9]+(?:\.\d+)?)*(?![a-z0-9])/gi)];
+const catalogCodes = new Set(SCHEME_PARTS.flatMap(row => [row.model,row.alternative]
+  .flatMap(name=>requestCodes(name).map(m=>key(m[0])))));
+
+// Do not require a second board for a familiar shorthand, an interface, a
+// measured quantity, or a pin name such as PA10.
+const commonCode = /^(?:RC522|TB6612|ULN2003|ATGM336|LCD1602|ESP826601S|ESP8266ESP01S|SHT31|STM32(?:[A-Z]\d{1,3}X{0,2})?|STC(?:8|12|15|89|90|89C52)|ESP32(?:[SCHP]\d)?|MSP430|ARM\d+|CORTEXM\d+)$/;
+const interfaceCode = /^(?:(?:USART|UART|USB|CAN(?:BUS)?|ADC|DAC|PWM|SPI|TIM|WIFI|BLE|BLUETOOTH|MQTT|MODBUS(?:RTU)?|IPV|TCPIPV|KEIL|APP)\d+[A-Z]?|I2[CS]\d*|RS(?:232|422|485)|(?:GPIO[A-K]?|P[A-K]|CH|LED|IO)\d{1,2})$/;
+const ratingCode = /^(?:(?:DC|AC|VCC|IO)?\d+V(?:\d+[AV]?)?|LED\d+[VW]|(?:PWM|GPS|SPI)\d+[KM]?HZ|(?:OLED|TFT|RGB)\d+(?:X\d+)?|\d+X\d+|(?:PM|CO|H|O|NO)\d{1,2}[A-Z]?|CH2O|C2H5OH)$/;
+// Only match complete labels. In particular, keep the suffix on a real
+// module and do not treat the three digits in SW-420 as a switch number.
+const signalLabel = /^(GPIO(?:[-_]?(?:P?[A-K]|PIN))?|P[A-K]|IO|LED|KEY|BTN|K|SW)[-_ ]?\d{1,2}(?:[-_](?:\1[-_ ]?)?\d{1,2})?$/i;
+const channelLabel = /^(?:(?:ADC|DAC)\d(?:IN|CH|CHANNEL)\d{1,2}|TIM\d{1,2}(?:CH(?:ANNEL)?\dN?|PWM)|US?ART\d{1,2}(?:RX|TX))$/;
+const softwareName = /^(?:STM32CUBE(?:MX|IDE|PROGRAMMER|MONITOR)\d{0,2}|(?:PROTEUS|UVISION|MDK(?:ARM)?)\d{1,2})$/;
+function isFrequency(code,after) {
+  // Tokenization may stop before the unit in "LoRa 433 MHz" or the
+  // decimal point in "RFID 13.56MHz". Keep identifiers such as LoRa-433T.
+  const suffix=after.match(/^(?:\.\d+)?\s*([KMG]?HZ)(?![A-Z0-9])/i);
+  return /^(?:LORA|RFID|RF|PWM|GPS|SPI|(?:AC|DC)?\d+V)\d+[KMG]?HZ$/i.test(code+(suffix?.[1] || ''));
+}
+const isCustomModel = code => (code.length>=4 || /^(?:MQ\d|A9G)$/.test(code)) && !catalogCodes.has(code) && !commonCode.test(code);
+
+export function specifiedCodes(title='', requirements='', brief=null) {
+  const selected = new Map();
   for (const text of [title, requirements]) {
-    for (const line of text.split(/[\n,，。；;]|(?:但|而)(?=是|要|改|用|采)/)) {
-      if (/对比|比较|备选|举例|候选|仅供参考|例如|比如/.test(line)) continue;
+    const normalized=text.normalize('NFKC').replace(/\([^()]*?(?:备选|举例|候选|例如|比如|仅供参考)[^()]*?\)/g,'');
+    for (const line of normalized.split(/[\n,。;]|(?:但|而)(?=是|要|改|用|使|采)/)) {
+      if (/对比|比较(?!器)|备选|可选|举例|候选|仅供参考|例如|比如|任选|[二三两]选一|均可/.test(line)) continue;
       for (const m of requestCodes(line)) {
         const before = line.slice(0, m.index), after = line.slice(m.index + m[0].length);
         const code = key(m[0]);
-        const rejected = /(?:不用|不要|不选|无需|不需要|禁止|不使用|避免|不采用|取消|代替|替代|去掉|而非|排除|不是)[^，。]{0,10}$/.test(before)
-          || /^.{0,5}(?:改用|改成|换成|改为|替换为|不要|取消)/.test(after);
-        if (rejected) result.delete(code);
-        else result.add(code);
+        if (interfaceCode.test(code) || ratingCode.test(code) || signalLabel.test(m[0])
+          || channelLabel.test(code) || softwareName.test(code) || isFrequency(code,after)
+          || (/μ$/i.test(before) && /^VISION\d{1,2}$/.test(code))) continue;
+        if (/(?:或(?:者)?|\/|项目编号|课题编号|版本号|文件名)\s*[:：]?\s*$/.test(before) ||
+          /^\s*(?:模块|传感器|芯片)?\s*(?:或|\/)/.test(after)) continue;
+        const context=before.split(/改用|改成|换成|改为|换用|更换为|替换为/).at(-1);
+        const rejected = /(?:不用|不要|不选|无需|不需要|禁止|禁用|不使用|不能|不允许|不考虑|不接|不加|避免|不采用|取消|代替|替代|替换|去掉|而非|排除|不是)[^，。]{0,16}$/.test(context)
+          || /^\s*(?:模块|传感器|芯片)?\s*(?:改用|改成|换成|改为|换用|更换[成为]|替换[成为]|不要|不用|不使用|取消|去掉)/.test(after);
+        if (rejected) selected.delete(code);
+        else selected.set(code,m[0]);
       }
     }
   }
-  return result;
+  // A model number can describe the old prototype or an example, not
+  // a purchase requirement. Only demote it if the interpretation cites
+  // that exact model, with no positive request elsewhere in the input.
+  if(brief) {
+    const mentioned=list=>new Set((list||[]).flatMap(line=>requestCodes(line).map(m=>key(m[0]))));
+    const optional=mentioned([...(brief.optional||[]),...(brief.excluded||[])]);
+    const must=mentioned([...(brief.explicitModels||[]),...(brief.required||[]),title]);
+    for (const clause of requirements.split(/[，,。；;\n]/)) {
+      if(/必须|务必|只用|固定用|指定|改用|换成|保留|要求用/.test(clause))
+        for(const m of requestCodes(clause))must.add(key(m[0]));
+    }
+    for(const code of optional)if(!must.has(code))selected.delete(code);
+  }
+  return {
+    requested:new Set(selected.keys()),
+    explicitModels:[...selected].filter(([code])=>isCustomModel(code)).map(([,model])=>model),
+  };
+}
+
+function deviceCodes(model) {
+  const {name}=splitCatalogItem(String(model || '').trim());
+  return requestCodes(name).map(m=>key(m[0]));
+}
+
+// A mention in a role or feature is insufficient. Compare complete model
+// tokens and let the generator correct missing parts, never append hardware.
+export function missingExplicitModels(devices,policy) {
+  const required=policy.catalog?.explicitModels || [];
+  if (!required.length) return [];
+  const listed=new Set(devices.flatMap(d=>deviceCodes(d.model)));
+  return required.filter(model=>!listed.has(key(model)));
 }
 
 // A task-specific cut of the sheet keeps context small. Only the model and
@@ -75,9 +136,9 @@ const groupHints = [
   [/电源|稳压|供电|电池|充电|太阳能/,'电源与供电'],
 ];
 const special = [
-  {id:'P261', primary:'PAJ7620U2', other:'APDS9960', match:/PAJ[- ]?7620(?:U2)?|APDS[- ]?9960/gi},
-  {id:'P337', primary:'YL69', other:'SEN0193', match:/YL[- ]?69|SEN[- ]?0193/gi},
-  {id:'P080', primary:'DS1302', other:'DS3231', match:/DS[- ]?1302|DS[- ]?3231/gi},
+  {id:'P261', primary:'PAJ7620U2', other:'APDS9960'},
+  {id:'P337', primary:'YL69', other:'SEN0193'},
+  {id:'P080', primary:'DS1302', other:'DS3231'},
 ];
 const is51 = c => /^(?:STC(?:89|90)|AT89|51单片机)/i.test(c);
 const is3v = c => /^(?:STM32|ESP32|RP20)/i.test(c);
@@ -114,10 +175,11 @@ function matchesSelection(row, policy, text) {
   return true;
 }
 
-export function buildPartsSelection(title, requirements, policy) {
+export function buildPartsSelection(title, requirements, policy, selection = specifiedCodes(title, requirements)) {
   const text = title+'\n'+requirements;
-  const requested = specifiedCodes(title, requirements);
-  const capacitiveSoil=partPreference(text,/SEN[- ]?0193(?:\s*电容式)?|电容式(?=.{0,5}土壤)|(?<=土壤.{0,6})电容式/i);
+  const {explicitModels} = selection;
+  const requested = new Set(selection.requested);
+  const capacitiveSoil=partPreference(text,/SEN[- ]?0193(?![A-Z0-9]|[-_][A-Z0-9])(?:\s*电容式)?|电容式(?=.{0,5}土壤)|(?<=土壤.{0,6})电容式/i);
   if (capacitiveSoil===false) requested.delete('SEN0193');
   const preferred = new Set(base);
   const exact = new Set();
@@ -140,6 +202,7 @@ export function buildPartsSelection(title, requirements, policy) {
     preferred.add('P055');preferred.add('P057');
     if (/低功耗蓝牙|\bBLE\b/i.test(text))preferred.add('P056');
   }
+  if (policy.demo.callsForPump)preferred.add('P164');
   if (policy.proximityDemo)preferred.add('P235');
   if (policy.demo.lightDemo) preferred.add('P136');
   if (policy.demo.powered && !policy.demo.serialLight) preferred.add('P137');
@@ -191,7 +254,7 @@ export function buildPartsSelection(title, requirements, policy) {
     const purpose = row.id==='P272' ? '称重套装（含传感器）' : row.purpose;
     options[purpose]=allowedAlternatives[row.id] || row.model;
   }
-  return { options, requested:[...requested], allowedAlternatives };
+  return { options, requested:[...requested], allowedAlternatives, explicitModels };
 }
 
 // Resolve a short model number only when the table gives it a single meaning.
@@ -205,20 +268,38 @@ for (const row of SCHEME_PARTS.filter(eligible)) {
   else byCode.set(code,row);
 }
 const commonNames = [
-  [/^(?:STM32|STM32F103C8T6)(?:最小系统板|开发板|核心板)?$/, 'P001'],
-  [/^STC89C52RC/, 'P003'], [/^DHT11(?:温湿度|传感|模块|数字|$)/, 'P297'],
+  [/^(?:STM32|STM32F103C8T6)(?:最小系统板|开发板|主控板|核心板|单片机)?$/, 'P001'],
+  [/^STC89C52RC(?:单片机|最小系统板|开发板|核心板)?$/, 'P003'], [/^DHT11(?:温湿度|传感|模块|数字|$)/, 'P297'],
+  [/^(?:数字)?温湿度(?:检测|采集)?(?:传感器|模块)DHT11$/, 'P297'],
+  [/^(?:反射式)?红外(?:反射|避障|检测|循迹)?(?:传感器|模块)TCRT5000$/, 'P235'],
+  [/^HCSR04(?:超声波)?(?:测距)?(?:模块|传感器)?$/, 'P243'],
+  [/^(?:ESP8266(?:ESP)?01S|ESP01S(?:模块)?ESP8266)(?:WIFI)?(?:串口)?(?:无线)?(?:通信|通讯)?(?:模块)?$/, 'P057'],
   [/^ESP32(?:S3(?:N16R8)?)?(?:最小系统板|开发板|核心板)?$/, 'P007'],
-  [/^(?:0\.96寸?)?(?:OLED|SSD1306)(?!.*(?:1\.3|0\.91))/, 'P022'],
-  [/^LCD1602A?(?!.*I[²2]C)/, 'P025'], [/^1\.8寸?TFT/, 'P028'],
-  [/^(?:独立|机械|轻触|四路|三路|单路|四个|4路|3路|4个|普通|实体)*(?:按键|按钮)(?:组|模块|开关)?$/, 'P041'],
+  [/^(?:0\.96寸?)?(?:IIC|I2C)?(?:OLED|SSD1306)(?:128[×X*]?64)?(?:显示屏?|屏幕?|模块)?(?:0\.96寸?|IIC|I2C)?$/, 'P022'],
+  [/^(?:1\.3寸?(?:IIC|I2C)?OLED(?:SH1106)?|OLED(?:显示屏?|屏)?1\.3寸?)(?:显示屏?|屏幕?|模块)?$/, 'P023'],
+  [/^(?:0\.91寸?(?:IIC|I2C)?OLED(?:SSD1306)?|OLED(?:显示屏?|屏)?0\.91寸?)(?:显示屏?|屏幕?|模块)?$/, 'P024'],
+  [/^LCD1602A?(?:并口)?(?:液晶)?(?:显示屏?|屏幕?|模块)?$/, 'P025'], [/^1\.8寸?TFT(?:ST7735S)?(?:显示屏?|屏幕?|模块)?$/, 'P028'],
+  [/^(?:独立|机械|轻触|四路|三路|单路|4路|3路|普通|实体)*(?:按键|按钮)(?:组|模块|开关)?$/, 'P041'],
+  [/^4[×*X]4(?:薄膜)?矩阵(?:键盘|按键)(?:模块)?$/, 'P043'],
+  [/^6[×*X]6(?:MM)?轻触(?:开关|按键)$/, 'P042'],
   [/^ASRPRO/, 'P088'], [/^HC05(?:蓝牙|模块|$)/, 'P055'], [/^(?:MF)?RC522/, 'P285'],
   [/^ATGM336H?(?:北斗|GPS|定位|模块|$)/, 'P067'],
   [/^TB6612(?:FNG)?(?:驱动|电机|模块|双路|$)/, 'P146'], [/^ULN2003A?(?:驱动|步进|模块|$)/, 'P150'],
-  [/^SG90(?:舵机|微型|小型|$)/, 'P153'], [/^EEPROM(?:模块)?$/, 'P083'],
+  [/^(?:SG90(?:微型|小型)?(?:舵机)?(?:模块)?|(?:微型|小型)?舵机SG90)$/, 'P153'], [/^EEPROM(?:模块)?$/, 'P083'],
   [/^无源蜂鸣器/, 'P127'],
-  [/^(?:5V)?(?:微型|直流|小型|潜水)*(?:水泵|潜水泵)(?:模块)?$/, 'P164'],
+  [/^(?:5V)?(?:微型|直流|小型|潜水)*(?:小?水泵|潜水泵)(?:模块)?$/, 'P164'],
   [/^(?:5V)?(?:微型|小型|直流|两线|无刷|散热)*风扇(?:模块)?$/, 'P170'],
-  [/^(?:5V)?(?:超声波)?(?:加湿器|雾化片|加湿模块)$/, 'P172'],
+  [/^(?:5V)?(?:超声波)?(?:加湿器|雾化片|加湿模块|雾化模块)$/, 'P172'],
+  [/^(?:DC)?5V(?:\/?2A)?(?:成品|直流|稳压|电源)*(?:适配器|电源)$/, 'P188'],
+  [/^(?:DC)?5V(?:成品|直流|稳压|电源)*(?:适配器|电源)2A$/, 'P188'],
+  [/^(?:成品|直流|稳压|电源)*(?:适配器|电源)(?:DC)?5V\/?2A$/, 'P188'],
+  [/^(?:DC)?12V(?:成品|直流|稳压|电源)*适配器$/, 'P189'],
+  [/^(?:8(?:Ω|欧姆?)1W|1W8(?:Ω|欧姆?))(?:小?喇叭|扬声器)$/, 'P097'],
+  [/^(?:小?喇叭|扬声器)8(?:Ω|欧姆?)1W$/, 'P097'],
+  [/^5V(?:双|2)路继电器(?:模块|板)?$/, 'P161'],
+  [/^(?:红黄绿三色|红黄绿|三色)?交通灯模块$/, 'P132'],
+  [/^红绿双色LED(?:指示灯|灯珠)?$/, 'P130'],
+  [/^RGB(?:三色)?LED(?:共阴极?)?(?:模块|灯珠)?$/, 'P131'],
   [/^TT(?:双轴)?(?:直流)?(?:减速)?电机$/, 'P143'],
   [/^(?:130型?)?(?:小型|微型)?直流小?电机$/, 'P142'],
   [/^(?:5V)?(?:白光)?LED(?:灯板|照明灯|照明模块|灯条|灯珠板)$/, 'P137'],
@@ -226,8 +307,17 @@ const commonNames = [
   [/^(?:微动)?限位开关(?:模块)?$/, 'P250'],
 ];
 function findPart(name,role,controller,policy) {
-  const k=key(name);
+  // Keep only unambiguous qualifiers. A module's rated voltage must take
+  // precedence over the controller-dependent default, even when written last.
+  const k=key(name).replace(/发光二极管/g,'LED')
+    .replace(/^([^\d]+)(3\.3|5|12)(?:V|伏)$/, '$2V$1')
+    .replace(/^(3\.3|5|12)伏/, '$1V');
   if (byName.has(k)) return byName.get(k);
+  const selectedController=byName.get(key(policy.controller));
+  if (selectedController?.group==='主控板' && (
+    /^STM32(?:开发板|最小系统板|主控板|核心板|单片机)?$/.test(k) && /^STM32/i.test(policy.controller) ||
+    /^(?:51单片机|51主控|51最小系统板)$/.test(k) && is51(policy.controller)
+  )) return selectedController;
   if (/^(?:低电流|小功率|普通|单颗|小型|直插|5MM)*(?:白色?|红色?|绿色?)?(?:光)?LED(?:指示灯|灯珠|小灯|灯)?(?:串联限流电阻|配限流电阻)?$/.test(k))
     return parts.get(/红/.test(k)?'P128':/绿/.test(k)?'P129':'P136');
   if (/^LED(?:灯|指示灯)?(?:红色?|绿色?|白色?)$/.test(k))
@@ -249,6 +339,8 @@ function findPart(name,role,controller,policy) {
   if (/^(?:\d+(?:\.\d+)?(?:KG|公斤|千克))?(?:小型电子秤|单点|电阻应变式|应变式)?称重(?:梁|传感器|片|模块|套件)$/.test(k)) return parts.get('P271');
   const alias=commonNames.find(([pattern])=>pattern.test(k));
   if (alias) return parts.get(alias[1]);
+  // An LCD with an I²C adapter isn't the parallel-only LCD1602A default.
+  if (/LCD1602/.test(k) && /IIC|I2C|PCF8574/.test(k)) return;
   const codes=requestCodes(name);
   if (codes.length===1 && codes[0].index<=6) return byCode.get(key(codes[0][0]));
 }
@@ -260,7 +352,7 @@ function mergeScaleKit(devices,scaleItems) {
     for (const item of scaleItems) devices.splice(devices.indexOf(item),1);
     return;
   }
-  const quantity = Math.max(...scaleItems.map(d=>Number(d.model.match(/(?:[×*]|(?<![A-Za-z])[xX])\s*(\d+)$|(\d+)\s*套$/)?.slice(1).find(Boolean))||1));
+  const quantity = Math.max(...scaleItems.map(d=>Number(d.model.match(/(?:[×*]|(?<![A-Za-z])[xX])\s*(\d+)$|(\d+)\s*(?:套|块|片|个|只|颗|枚)$/)?.slice(1).find(Boolean))||1));
   const distinctPlaces = scaleItems.some(d=>/粮仓|料仓/.test(d.role)) && scaleItems.some(d=>/食盆|食碗/.test(d.role));
   const count = distinctPlaces && scaleItems.filter(d=>d.model.includes('HX711')).length>=2 ? Math.max(2,quantity) : quantity;
   const first=scaleItems[0];
@@ -270,26 +362,66 @@ function mergeScaleKit(devices,scaleItems) {
   for (const item of scaleItems.slice(1)) devices.splice(devices.indexOf(item),1);
 }
 
-export function prepareSchemeParts(result,policy) {
+// Read a count only when it has a unit or a multiplication sign. In particular
+// 4×4 in a keypad name, 5 V in a pump name and the 90 in SG90 are not counts.
+const quantityWords = '一二三四五六七八九十';
+function splitCatalogItem(model) {
+  if (/(?:OLED|SSD1306)\s*128\s*[×*x]\s*64$/i.test(model)) return {name:model,suffix:''};
+  const originalSuffix=model.match(partSuffix)?.[0];
+  if (originalSuffix && !/[×*x]\s*$/i.test(model.slice(0,-originalSuffix.length))) {
+    return {name:model.slice(0,-originalSuffix.length),suffix:originalSuffix};
+  }
+  const text=model.normalize('NFKC');
+  const before=text.match(/^(\d+|[一二两三四五六七八九十])\s*(?:个|只|颗|枚|套|块|片|台|组)\s*(?=\S)/);
+  const after=text.match(/\s*\(?\s*(?:[×*]|(?<![a-z])x|(?<=LED)x)?\s*(\d+|[一二两三四五六七八九十])\s*(?:个|只|颗|枚|套|块|片|台|组)\s*\)?$/i)
+    || text.match(/\s*\(\s*[×*x]\s*(\d+)\s*\)$/i);
+  if (before || after) {
+    const raw=(before||after)[1];
+    const count=Number(raw) || quantityWords.indexOf(raw.replace('两','二'))+1;
+    if (count>0 && !(before && after)) return {
+      name:before?text.slice(before[0].length):text.slice(0,-after[0].length),suffix:' ×'+count,
+    };
+  }
+  const suffix=text.match(partSuffix)?.[0] || '';
+  return {name:suffix?text.slice(0,-suffix.length):text,suffix};
+}
+
+function retainsVoltage(name,model) {
+  // The model-code fallback may match a bare chip inside a longer name.
+  // Leave an extra or conflicting voltage visible instead of dropping it.
+  const ratings=text=>Array.from(text.normalize('NFKC').matchAll(
+    /(?<![A-Z0-9.])(\d+(?:\.\d+)?)\s*(?:V|伏)(?![A-Z])/gi), match=>Number(match[1]));
+  const given=ratings(name);
+  if (!given.length) return true;
+  const standard=ratings(model.replace(/^(AMS1117-\d\.\d)\b/i,'$1V'));
+  return given.every(voltage=>standard.includes(voltage));
+}
+
+export function prepareSchemeParts(result,policy,unlisted=null) {
   const issues=[];
   const devices=result.devices;
   const catalog=policy.catalog;
   const controller=devices.find(d=>/主控/.test(d.role))?.model || policy.controller;
   const seen=new Set();
   const scaleItems=[];
+  const explicit=new Set((catalog.explicitModels || []).map(key));
   for (const d of devices) {
     const model=String(d.model||'').trim();
-    const suffix=model.match(partSuffix)?.[0] || '';
-    const name=suffix?model.slice(0,-suffix.length):model;
-    const row=byName.get(key(model)) || findPart(name,d.role||'',controller,policy);
+    const {name,suffix}=splitCatalogItem(model);
+    let row=byName.get(key(model)) || findPart(name,d.role||'',controller,policy);
+    if (explicit.size && (!row || eligible(row)) && deviceCodes(model).some(code=>explicit.has(code))) continue;
+    if (row && eligible(row) && !retainsVoltage(name,row.model)) row=undefined;
     if (row && eligible(row)) {
       d.model=row.model+(key(model)===key(row.model)?'':suffix);
       if (row.group==='主控板' && /^ESP32/i.test(row.model) && policy.controller==='ESP32'
         && row.id!=='P007' && !catalog.requested.includes(key(row.model))) issues.push('ESP32 主控默认采用 '+partModel('P007'));
       if (['P271','P272','P274'].includes(row.id)) scaleItems.push(d);
       seen.add(row.id);
-    } else if (row || !requestCodes(name).some(m=>catalog.requested.includes(key(m[0])))) {
-      issues.push('“'+model+'”'+(row?'是制作工具，不能充当方案器件':'未匹配选型表，请从 catalog.options 逐字复制合适的型号，功能描述同步修改'));
+    } else if (row) {
+      issues.push('“'+model+'”是制作工具，不能充当方案器件');
+    } else if (!requestCodes(name).some(m=>catalog.requested.includes(key(m[0])))) {
+      if (Array.isArray(unlisted)) unlisted.push(model);
+      else issues.push('“'+model+'”未匹配选型表，请从 catalog.options 逐字复制合适的型号，功能描述同步修改');
     }
   }
   mergeScaleKit(devices,scaleItems);
@@ -318,9 +450,10 @@ export function catalogIssues({devices,functions},policy) {
   if (!policy.catalog) return [];
   const issues=[];
   const all=[...devices.map(d=>d.model+' '+(d.role||'')),...functions].join('\n');
+  const listed=new Set(requestCodes(all).map(m=>key(m[0])));
   for (const rule of special) {
     const override=policy.catalog.allowedAlternatives[rule.id];
-    if ([...all.matchAll(rule.match)].some(m=>key(m[0])===(override?rule.primary:rule.other)))
+    if (listed.has(override?rule.primary:rule.other))
       issues.push('清单、用途和功能统一使用'+(override||partModel(rule.id))+'，按实际接口描述');
   }
   for(const [id,alt] of Object.entries(policy.catalog.allowedAlternatives)) {
