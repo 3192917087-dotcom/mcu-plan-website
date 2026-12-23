@@ -145,11 +145,11 @@ export const PAPER_BASE_SYSTEM_PROMPT = String.raw`
 
 【图表与非正文说明】
 - 核心器件规划器件图；独立硬件模块规划电路图；核心程序逻辑规划流程图；时序敏感通信才规划时序图；核心功能测试规划展示图。
-- 正文必须先引用图表，再给正式占位；紧接详细的绘图或拍摄说明。
-- 每张图必须使用明确且唯一的图号。每个图号全文只允许一次“如图X-X所示”的首次引出、一个正式图位和一段非正文制作说明，三者在首次出现处连续安排。
-- 后文再次分析同一张图时可以写“由图X-X可知”“结合图X-X分析”或“该图中”，但不得再次写“如图X-X所示/如图所示”，不得重复插入同一图位或制作说明。
+- 在图表前用完整句引出。图位标记和绘图代码仅放在规定的非正文块中，正文不得附加补图、拍摄、绘制或编辑指令。
+- 每张图必须使用明确且唯一的图号。每个图号全文只允许一次“如图X-X所示”的首次引出和一个正式图位。
+- 首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。不重复插入图位和题注。
 - 禁止使用没有明确图号的“如图所示”“如下图所示”；续写前必须检查本章已有图号，跳过已经出现的图。
-- 非正文说明统一使用“【非正文·类型｜定稿前删除】”开始，以“【非正文结束】”结束。
+- 非正文图位统一按图表计划使用“【非正文·插图位置：图X-X 图名】”或“【非正文·Mermaid图：图X-X 图名】”开始，以“【非正文结束】”结束。
 - 图示数量由实际项目决定，不固定套用五张流程图。
 
 【引用】
@@ -859,7 +859,8 @@ export function validateReferences({ references = [], chapters = {}, bibliograph
   const groupedPattern = /\[\s*\d+\s*(?:[-–—,，、]\s*\d+\s*)+\]/;
   const adjacentPattern = /\[\d+\]\s*\[\d+\]/;
 
-  for (const [chapterNumber, content] of chapterEntries(chapters)) {
+  for (const [chapterNumber, original] of chapterEntries(chapters)) {
+    const content = chapterNumber==='1' ? original : original.replace(/(?<=[A-Za-z0-9_\]])\[\d+\]/g,'');
     for (const match of content.matchAll(/\{\{cite:([^}]+)\}\}/g)) {
       const referenceId = text(match[1]);
       if (!refs.length) errors.push({ code: 'citation_token_without_library', chapter: chapterNumber, message: '未提供参考文献却出现了引用令牌' });

@@ -31,7 +31,7 @@ const assertions = [
   ['第五章展示图按结果场景自适应', prompts.includes('groupResultScenes') && prompts.includes('相同展示场景共用图片') && app.includes('应恰好归入一个可观察展示场景') && !app.includes('功能展示图超过3张')],
   ['目录按项目和参考结构独立规划', prompts.includes('referenceUnits') && prompts.includes('referenceUsage') && !prompts.includes('outlineVariationReference:') && app.includes('Prompts.fixedOutlineIssues') && prompts.includes('fixedOutline:') && app.includes("source='local-fallback'")],
   ['图表之间要求实质正文', prompts.includes('任意两项视觉内容之间') && prompts.includes('图与图、图与表、表与图、表与表均不得连续出现') && app.includes('consecutiveVisualIssues')],
-  ['插图占位与正文区分', prompts.includes('【非正文·插图位置：图x-x 图名】') && docx.includes("name: '论文插图提示'")],
+  ['插图任务保留在网页，论文不含插图提示', prompts.includes('【非正文·插图位置：图x-x 图名】') && docx.includes('onFigureTask') && !docx.includes('ThesisFigurePlaceholder')],
   ['引脚表不含信号方向列', prompts.includes('外设信号、主控引脚、连接说明') && prompts.includes('禁止“信号方向”列')],
   ['按项目核对硬件约束',prompts.includes('核对电平、电源、引脚冲突') && !app.includes('上拉电阻统一采用10 kΩ')],
   ['区分传感器原理', activeRules.includes('不能混淆不同原理') && prompts.includes('不得把反射式避障模块写成热释电人体传感器')],

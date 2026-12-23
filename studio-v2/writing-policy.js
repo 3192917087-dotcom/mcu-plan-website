@@ -16,7 +16,8 @@ export function guideWriting(messages, task) {
   const advice = !writing ? '' : task === 'audit'
     ? '另检查无基准的效果评价和反复套用的句式。单个词不能判定写作来源。纯措辞建议只作 warning 并标记 repairable 为 false，保留事实和引用。'
     : task === 'extras' ? abstractGuide : engineeringWritingGuide;
-  const guidance=[advice,location && locationGuidance].filter(Boolean).join('\n');
+  const delivery=writing ? '直接写面向读者的论文内容。摘要、正文、表格和致谢不夹带写作要求、资料清单、提示词、待填占位、审校备注、代办事项或对话回复。图位及绘图代码按约定单独放入非正文块。保留实际问题、技术限制和失败记录。图表分析始终写出具体图号和表号。' : '';
+  const guidance=[advice,delivery,location && locationGuidance].filter(Boolean).join('\n');
   const [first, ...rest] = messages;
   return first?.role === 'system'
     ? [{ ...first, content: first.content + '\n' + guidance }, ...rest]

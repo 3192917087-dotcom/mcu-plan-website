@@ -459,7 +459,7 @@ export function mountPaperLayout(host,onChange){
         if(+section.slice(-1)>+n.levels)content+='<div style="margin-top:2em;text-align:center">当前目录只显示 '+n.levels+' 级</div>';
       }else if(section.startsWith('en')){
         content=(n.englishTitle==='show'?'<div class="ml-english-title">'+englishTitle+'</div>':'')
-          +block('ent','Abstract')+block('en','The greenhouse monitoring system uses an STM32 microcontroller to collect temperature and relative humidity readings from a digital sensor. The controller checks each reading before updating the display. Operators can set upper and lower limits using the buttons on the front panel.')+keywordBlock('enk','STM32, greenhouse, temperature, humidity');
+          +block('ent','Abstract')+block('en','The greenhouse monitoring system uses an STM32 microcontroller to collect temperature and relative humidity readings from a digital sensor. The controller checks each reading before updating the display. Operators can set upper and lower limits using the buttons on the front panel.')+keywordBlock('enk','STM32; Greenhouse monitoring; Temperature; Humidity');
       }else content=block('cnt','摘&nbsp; 要')+block('cn',first+'工作人员可通过按键设置温度和湿度的上下限。当测量值超出设置范围时，系统通过声光提示提醒工作人员查看当前环境参数。')+keywordBlock('cnk','温室监测；单片机；温湿度采集');
     }else if(g===2){
       const cells=(id,items)=>block(id,'<span style="display:grid;grid-template-columns:1.25fr 1fr 1fr;padding:0.25em 0">'+items.map(x=>'<span>'+x+'</span>').join('')+'</span>');

@@ -12,6 +12,7 @@ const chapters = [
   {id:'2',title:'总体方案设计',content:[
     '2.1 系统需求','2.1.1 采集与显示','结构如图2-3所示，接口详见表 2.4。',
     '【非正文·插图位置：图2-3 结构图】','【非正文结束】',
+    '信号传输方向如图2-3所示，图2-3中实线表示数据流。',
     '模块与引脚的分配见表2-4。', table,
     '图2-5 所示的接口可用于连接显示模块。','**图 2.5　中文显示模块**',
     '图2-5 中文显示模块','串口参数见表2-8。',table,'表2-8 串口设置',
@@ -52,6 +53,7 @@ for (const levels of ['1','2','3']) {
     const bookmarks = new Set(all(doc,/<w:bookmarkStart w:name="([^"]+)"/g));
     const refs = all(doc,/w:instr="REF ((?:Tab|Fig)Caption\d+)/g);
     assert.ok(refs.length>=10);
+    assert.equal(refs.filter(id=>id==='FigCaption1').length,4);
     for (const ref of refs) assert.ok(bookmarks.has(ref),ref);
     const seq = all(doc,/w:instr="(SEQ [图表][^"]+)"/g);
     const continuous = label.trim()==='1';
@@ -60,6 +62,8 @@ for (const levels of ['1','2','3']) {
     assert.ok(seq.every(c=>c.endsWith('\\s 1')===!continuous));
     const prefix = (c,i) => (label.startsWith(' ')?' ':'') + (continuous?'':c+(label.includes('.')?'.':label.includes('–')?'–':'-')) + i;
     const visible = text(doc);
+    assert.doesNotMatch(doc,/插图位置|前述图示|【非正文|Abstract pending|摘要内容待补充/);
+    assert.ok(visible.includes('信号传输方向见图'+prefix(2,1)+'，图'+prefix(2,1)+'中实线表示数据流。'));
     for (const item of ['图'+prefix(2,1)+' 结构图','表'+prefix(2,1)+' 模块接口分配',
       '表'+prefix(2,2)+' 串口设置','图'+prefix(2,2)+'　中文显示模块',
       '接口见图'+prefix(3,continuous?3:1)+'和表'+prefix(3,continuous?3:1)+'，结构见图'+prefix(2,1)+'。',

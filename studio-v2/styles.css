@@ -774,6 +774,12 @@ svg {
 .chapter-main small { margin-top: 2px; color: var(--faint); font-size: 11px; }
 .chapter-state { color: var(--muted); font-size: 12px; white-space: nowrap; }
 
+.delivery-report { margin-top: 18px; font-size: 14px; overflow-wrap: anywhere; }
+.delivery-report p, .delivery-report ul { margin: 12px 0; color: var(--muted); font-size: 13px; }
+.delivery-report ul { padding-left: 1.35em; }
+.delivery-figure { padding: 10px 0; border-top: 1px solid var(--border); }
+.delivery-report .delivery-figure > summary { color: var(--primary); padding: 0; cursor: pointer; font-size: 14px; }
+.delivery-figure textarea { display: block; margin: 12px 0; width: 100%; min-height: 170px; padding: 12px 14px; border: 1px solid var(--border-strong); border-radius: 10px; resize: vertical; font: inherit; line-height: 1.65; color: var(--text); }
 .quality-panel { margin-top: 18px; padding: 20px 22px; }
 .quality-issue { display: grid; grid-template-columns: auto 1fr; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 .quality-issue:last-child { border-bottom: 0; }

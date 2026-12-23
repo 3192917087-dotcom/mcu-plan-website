@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+import {cleanDeliveryText} from '../paper-delivery.js';
+
+const block='【非正文·Mermaid图：图4-1 主循环】\n\x60\x60\x60mermaid\nflowchart TD\nA[开始]-->B[结束]\n\x60\x60\x60\n【非正文结束】';
+const intact=['31℃时风扇未启动，传感器仍正常工作。','系统提示用户按键，显示屏提示“温度异常”。','请插入存储卡后再按确认键。','模块未提供硬件校验功能。','提示灯闪烁，系统进入待机状态。','未完成连续运行测试。','没有测试数据，现有结论仅适用于功能设计。','[1] 传感器选型','表4-1 按键功能','| 状态 | 提示文字 |',block];
+const notes=['好的，以下是修改后的论文正文。','【编辑提示：核对器件】','（此处插入电路图）','[Insert figure here]','请根据实际情况填写数据。','WPS 在线绘图提示：示意','【当前稿说明：本章尚未生成】','Abstract pending.','TODO: Test again','致谢','<think>请插入另一张图。</think>'];
+for(const raw of notes)assert.equal(cleanDeliveryText(raw),'',raw);
+for(const raw of intact)assert.equal(cleanDeliveryText(raw),raw,raw);
+assert.equal(cleanDeliveryText('通风扇未启动。【此处插入系统截图】请补充数据。检查后发现接线松动。'),'通风扇未启动。检查后发现接线松动。');
+assert.equal(cleanDeliveryText('| 湿度 | 待填写 | 最低 |'),'| 湿度 | | 最低 |');
+const contents=readFile(new URL('../app.js',import.meta.url),'utf8');
+const src=await contents;
+const get=vm.runInNewContext('('+src.slice(src.indexOf('function missingRequiredHeadings('),src.indexOf('function artifactAnchorIndex('))+')');
+const sections=['4.1 采样任务','4.1.1 采样周期','4.1.2 采样异常','4.2 风扇控制'];
+const check=text=>Array.from(get({sections},text));
+const base='4.1 采样任务\n4.1.1 采样周期\n采样和测量分开调度。\n4.1.2 采样异常\n';
+assert.deepEqual(check(base+block+'\n图4-1 主循环\n4.2 风扇控制\n| 输入 | 输出 |\n|---|---|\n| 1 | 0 |'),sections.slice(2));
+assert.deepEqual(check(base+'通信异常时点亮红灯。\n4.2 风扇控制\n仅温度高于上限时启动。'),[]);
+console.log('Heading coverage and export-copy cleanup passed');
+
+const {orderExportReferences}=await import('../paper-delivery.js');
+const refs=[{title:'甲'},{title:'乙'},{title:'丙'}];
+const docs=[{id:'1',content:'研究一[3]。研究二[1]。'},{id:'4',content:'采样使用 buf[0] 和 adc[1]。'}];
+const messages=[];
+assert.deepEqual(orderExportReferences(docs,refs,messages).map(x=>x.title),['丙','甲']);
+assert.equal(docs[0].content,'研究一[1]。研究二[2]。');
+assert.equal(docs[1].content,'采样使用 buf[0] 和 adc[1]。');
+assert.equal(refs[2].citationNumber,undefined);
+assert.equal(messages.length,1);
+assert.deepEqual(orderExportReferences(docs.slice(1),refs,[]),[]);
+assert.deepEqual(orderExportReferences(docs,refs,[],false),[]);
+assert.equal(docs[0].content,'研究一。研究二。');
+const {validateReferences}=await import('../rules.js');
+assert.equal(validateReferences({references:[],chapters:{4:docs[1]}}).errors.length,0);
+const {testContextIssues}=await import('../prompts.js');
+const software={id:'4',kind:'software',status:'complete',inputRevision:1,content:'温度高于30℃时启动通风，降至30℃时停止。'};
+const proj={factRevision:1,paper:{outline:[software],materials:{testInfo:'尚未测试'},chapters:{4:software}}};
+const test={id:'5',kind:'test'};
+assert.ok(testContextIssues(proj,test,'| 温度30℃以上 | 启动风扇 |').some(v=>v.includes('严格比较')));
+assert.deepEqual(testContextIssues(proj,test,'| 温度高于30℃ | 启动风扇 |'),[]);
+
+const conflict='单阈值明确等号归属，避免了阈值附近的频繁切换。温度波动时可能出现启停交替。';
+assert.ok(testContextIssues(proj,software,conflict).length);
+assert.deepEqual(testContextIssues(proj,software,'单阈值控制不能避免阈值附近的频繁切换。温度波动时可能出现启停交替。'),[]);

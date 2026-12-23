@@ -46,8 +46,8 @@ server.stdout.once('data',async()=>{
     const words=xml.replace(/<[^>]+>/g,'');
     assert.equal((xml.match(/<w:drawing>/g)||[]).length,1,words.slice(-480));
     assert.equal((words.match(/正文必须保留/g)||[]).length,2);
-    assert.equal((words.match(/插图位置/g)||[]).length,1);
-    assert.match(words,/插图位置：图2-2 独立缺图样例器件图/);
+    assert.doesNotMatch(xml,/插图位置|【非正文|（非正文）/);
+    assert.equal((words.match(/图2-2 独立缺图样例器件图/g)||[]).length,1);
     assert.match(words,/图2-1 ESP-01S器件图/);
     assert.doesNotMatch(words,/此处插入|Insert WiFi|图2-3|WiFi模块器件图/);
     const count=await page.evaluate(async()=>{
@@ -56,7 +56,7 @@ server.stdout.once('data',async()=>{
     });
     assert.equal(count,3);
     assert.deepEqual(errors,[]);
-    console.log('Browser download verified, one embedded photo and one missing-photo reminder, saved draft intact');
+    console.log('Browser download verified, one embedded photo and one unfilled caption, saved draft intact');
   } catch(error){console.error(error);process.exitCode=1;}
   finally {await browser?.close();server.kill();}
 });

@@ -58,7 +58,6 @@ const LATIN_FONT = 'Times New Roman';
 const FONT_BODY = { ascii: LATIN_FONT, hAnsi: LATIN_FONT, eastAsia: CN_BODY_FONT, cs: LATIN_FONT };
 const FONT_HEADING = { ascii: LATIN_FONT, hAnsi: LATIN_FONT, eastAsia: CN_HEADING_FONT, cs: LATIN_FONT };
 const FONT_LATIN = { ascii: LATIN_FONT, hAnsi: LATIN_FONT, eastAsia: LATIN_FONT, cs: LATIN_FONT };
-const FONT_MONO = { ascii: 'Consolas', hAnsi: 'Consolas', eastAsia: '等线', cs: 'Consolas' };
 let ACTIVE_REFERENCE_BOOKMARKS = null;
 
 // WPS生成的本科论文模板使用下面这组内置样式身份。仅把样式显示名称写成
@@ -86,57 +85,23 @@ function normalizedFigureKey(major, minor) {
 
 function normalizeRepeatedFigureIntroductions(value) {
   const source = String(value || '').replace(/\r\n?/g, '\n');
-  const seenPlaceholders = new Set();
-  const outputLines = [];
-  let removeFollowingInstruction = false;
-  let skippingInstruction = false;
-  const placeholderPattern = /【\s*图\s*(\d+)\s*[-－—]\s*(\d+)[^】]*(?:待插入|待添加|预留)[^】]*】/g;
-
-  for (const line of source.split('\n')) {
-    const trimmed = line.trim();
-    if (skippingInstruction) {
-      if (trimmed.includes('【非正文结束】')) skippingInstruction = false;
-      continue;
-    }
-    if (removeFollowingInstruction) {
-      if (!trimmed) continue;
-      if (trimmed.startsWith('【非正文·')) {
-        if (!trimmed.includes('【非正文结束】')) skippingInstruction = true;
-        removeFollowingInstruction = false;
-        continue;
-      }
-      removeFollowingInstruction = false;
-    }
-
-    let removedDuplicate = false;
-    const nextLine = line.replace(placeholderPattern, (full, major, minor) => {
-      const key = normalizedFigureKey(major, minor);
-      if (seenPlaceholders.has(key)) {
-        removedDuplicate = true;
-        return '';
-      }
-      seenPlaceholders.add(key);
-      return full;
-    }).replace(/[ \t]{2,}/g, ' ').trimEnd();
-    if (removedDuplicate && !nextLine.trim()) {
-      removeFollowingInstruction = true;
-      continue;
-    }
-    outputLines.push(nextLine);
-  }
-
   const seenIntroductions = new Set();
-  const introPattern = /(?:如(?:下)?图|图)\s*(\d+)\s*[-－—]\s*(\d+)\s*(?:中)?所示([ \t]*[，,:：。！？；;]?)/g;
-  return outputLines.join('\n').replace(introPattern, (full, major, minor, trailing, offset, whole) => {
-    const key = normalizedFigureKey(major, minor);
-    if (!seenIntroductions.has(key)) {
+  const introPattern = /如(?:下)?图[ \t]*(\d+)[ \t]*[-－—–.．][ \t]*(\d+)[ \t]*(?:中)?所示/g;
+  return source.replace(/【\s*图\s*\d+\s*[-－—–.．]\s*\d+[^】\n]*(?:待插入|待添加|预留)[^】\n]*】/g,'')
+    .replace(introPattern, (full, major, minor, offset, text) => {
+      const key = normalizedFigureKey(major, minor);
+      if (seenIntroductions.has(key)) return text[offset+full.length]==='的'?'图'+key+'中':'见图'+key;
       seenIntroductions.add(key);
       return full;
-    }
-    const previous = whole.slice(0, offset).match(/\S(?=\s*$)/)?.[0] || '';
-    if (!previous || /[。！？；;\n]/.test(previous)) return '';
-    return `前述图示${trailing || ''}`;
-  }).replace(/\n{3,}/g, '\n\n').trim();
+    }).replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function normalizeEnglishKeywords(value) {
+  // 只改每个词条的开头，保留词组内部大小写和 pH、iOS、microSD 等惯用写法。
+  return String(value || '').trim().replace(
+    /(^|[;；,，、\n])([\s"'“‘（(\[]*)([a-z])(?![a-z]*[A-Z])/g,
+    (_, separator, prefix, initial) => separator + prefix + initial.toUpperCase(),
+  );
 }
 
 function normalizePayload(input = {}) {
@@ -144,7 +109,7 @@ function normalizePayload(input = {}) {
     .map((chapter, index) => ({
       id: cleanText(chapter?.id || index + 1, 20),
       title: cleanText(chapter?.title || `第${index + 1}章`, 200),
-      content: normalizeRepeatedFigureIntroductions(cleanText(chapter?.content, 300000)),
+      content: normalizeRepeatedFigureIntroductions(cleanText(chapter?.content, 300000).replace(/【当前稿说明：本章尚未生成】/g,'')),
     }))
     .filter(chapter => chapter.content);
   const references = (Array.isArray(input.references) ? input.references : [])
@@ -162,16 +127,17 @@ function normalizePayload(input = {}) {
       institution: cleanText(reference?.institution || reference?.publication?.institution, 500),
       publisher: cleanText(reference?.publisher || reference?.publication?.publisher, 500),
       place: cleanText(reference?.place || reference?.publication?.place, 200),
-      formatted: cleanText(reference?.formatted || reference?.formattedCitation || reference?.raw, 2000).replace(/^\s*\[\d+\]\s*/, ''),
+      formatted: cleanText(reference?.formatted || reference?.formattedCitation || reference?.raw, 2000)
+        .replace(/^\s*\[\d+\]\s*/, '').replace(/\s*\[出版信息待补充[：:][^\]]*\]$/, ''),
     }))
     .filter(reference => reference.authors || reference.title || reference.formatted);
   return {
     title: cleanText(input.title || '单片机本科毕业论文', 300),
     titleEn: cleanText(input.titleEn, 500),
-    abstractCn: cleanText(input.abstractCn, 10000),
-    abstractEn: cleanText(input.abstractEn, 15000),
+    abstractCn: cleanText(input.abstractCn, 10000).replace(/^摘要内容待补充。?$/,''),
+    abstractEn: cleanText(input.abstractEn, 15000).replace(/^Abstract pending\.?$/i,''),
     keywords: cleanText(input.keywords, 1000),
-    keywordsEn: cleanText(input.keywordsEn, 1500),
+    keywordsEn: normalizeEnglishKeywords(cleanText(input.keywordsEn, 1500)),
     acknowledgment: cleanText(input.acknowledgment, 10000),
     chapters,
     references,
@@ -259,6 +225,32 @@ function captionKey(kind,first,second,chapter){
   return kind+(second?first+'-'+second:chapter+':'+first);
 }
 
+// Keep drawing instructions outside Word, including the cached TOC and image
+// metadata. Preserve the numbered slot until its caption has been recovered.
+function extractFigureNotes(chapter) {
+  const diagrams=new Map();
+  const graph=/^[ \t]*(\x60{3}|~{3})[ \t]*mermaid[ \t]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/im;
+  const label=/图\s*(\d+)\s*[-－—–.．]\s*(\d+)/;
+  const save=(line,source)=>{
+    const match=line.match(label);
+    if(match&&source?.trim())diagrams.set(normalizedFigureKey(match[1],match[2]),source.trim().split('\n'));
+  };
+  const content=chapter.content
+    .replace(/(【非正文(?:·[^】\n]*)?】)((?:(?!【非正文)[\s\S])*)【非正文结束】/g,(_,marker,body)=>{
+      save(marker,body.match(graph)?.[2]);
+      return '\n'+marker+'\n';
+    })
+    // Older drafts can have a Mermaid block directly before its caption.
+    .replace(new RegExp(graph.source,'gim'),(block,fence,source,offset,text)=>{
+      const after=text.slice(offset+block.length).trimStart().split('\n',1)[0];
+      if(parseCaption(after)?.kind==='图')save(after,source);
+      return '\n';
+    })
+    .replace(/【非正文结束】/g,'')
+    .replace(/【非正文(?:·[^】\n]*)?】/g,marker=>label.test(marker)?'\n'+marker+'\n':'\n');
+  return {content,diagrams};
+}
+
 // Work on the export copy only. Some imported drafts contain an image slot
 // or Markdown table but no caption paragraph. Recover it before indexing REF.
 function prepareCaptionLines(chapter,artifacts) {
@@ -282,15 +274,14 @@ function prepareCaptionLines(chapter,artifacts) {
   let tableIndex=0;
   for(let i=0;i<lines.length;i++){
     if(fenced.has(i))continue;
-    const marker=lines[i].trim().match(/^【非正文·(?:插图位置|Mermaid(?:流程)?图?)[：:]\s*图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*([^】\n]*)】/i);
-    if(marker){
-      const key=captionKey('图',marker[1],marker[2],chapter.id);
-      if(occupied.has(key)||!marker[3].trim())continue;
-      let end=nextText(i+1,1);
-      while(fenced.has(end))end=nextText(end+1,1);
-      if(!/^【非正文结束】/.test(lines[end]?.trim()||''))end=i;
-      lines[end]+='\n图'+marker[1]+'-'+marker[2]+' '+marker[3].trim();
-      occupied.add(key);
+    if(/^【非正文/.test(lines[i].trim())){
+      const marker=lines[i].trim().match(/^【非正文·(?:插图位置|Mermaid(?:流程)?图?)[：:]\s*图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*([^】\n]*)】/i);
+      lines[i]='';
+      if(marker&&marker[3].trim()){
+        const key=captionKey('图',marker[1],marker[2],chapter.id);
+        if(!occupied.has(key))lines[i]='图'+marker[1]+'-'+marker[2]+' '+marker[3].trim();
+        occupied.add(key);
+      }
       continue;
     }
     if(!isTable(i))continue;
@@ -371,7 +362,9 @@ function captionReferences(text,ctx,options={}){
 function inlineRuns(text, options = {}) {
   const source = cleanText(text, 100000);
   if (!source) return [bodyRun('')];
-  const parts = source.split(/(\*\*[^*]+\*\*|\[\d+\])/g).filter(Boolean);
+  const parts = source.split(options.captions?.chapter && String(options.captions.chapter)!=='1'
+    ? /(\*\*[^*]+\*\*|(?<![A-Za-z0-9_\]])\[\d+\])/g
+    : /(\*\*[^*]+\*\*|\[\d+\])/g).filter(Boolean);
   return parts.flatMap(part => {
     const bold = /^\*\*[^*]+\*\*$/.test(part);
     const citation = /^\[\d+\]$/.test(part);
@@ -410,23 +403,30 @@ function bodyParagraph(text, options = {}) {
   return new Paragraph(paragraph);
 }
 
-function annotationParagraph(text,captions) {
-  const clean = cleanText(text, 1000)
-    .replace(/^【非正文·插图位置[：:]\s*/, '插图位置：')
-    .replace(/^【非正文·(?:Mermaid图|Mermaid流程图)[：:]\s*/, 'Mermaid绘图代码：')
-    .replace(/^【非正文·?/, '')
-    .replace(/】$/, '')
-    .trim();
+function figureParagraph(caption,target,options){
+  const key=normalizedFigureKey(caption.minor?caption.major:options.captions.chapter,caption.minor||caption.major);
+  const number=target.prefix.slice(1).trim()+target.number;
+  const title=caption.title;
+  const label='图'+number+' '+title;
+  const image=options.images?.[key];
+  const width=Number(image?.width),height=Number(image?.height);
+  const children=[];
+  if((image?.data?.byteLength||image?.data?.length) && ImageRun && width>0 && height>0){
+    const scale=Math.min(1,(options.width||CONTENT_WIDTH)/15/width,(image.type==='png'?505:330)/width,(image.type==='png'?360:245)/height);
+    children.push(new ImageRun({
+      type:image.type,data:image.data,
+      transformation:{width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))},
+      altText:{name:image.name||title,title:label,description:image.credit||'项目资料'},
+    }));
+    if(image.credit)options.credits.add('图'+number+'　'+image.credit);
+  }else if(options.onFigureTask){
+    const diagram=options.diagrams.get(key);
+    options.onFigureTask({number,title,prompt:diagram?drawingBrief(label,diagram).join('\n'):''});
+  }
+  // A centered empty paragraph remains editable and moves with the caption.
   return new Paragraph({
-    style: 'ThesisFigurePlaceholder',
-    children: captionReferences(clean+'（非正文）',captions),
-  });
-}
-
-function mermaidCodeParagraph(lines) {
-  return new Paragraph({
-    style: 'ThesisMermaidCode',
-    children: lines.map((line, index) => bodyRun(line || ' ', { break: index ? 1 : 0 })),
+    alignment:AlignmentType.CENTER,keepNext:true,indent:{firstLine:0},
+    spacing:{before:120,after:100,line:240,lineRule:LineRuleType.AUTO},children,
   });
 }
 
@@ -628,9 +628,7 @@ function contentBlocks(content,options={}) {
   const lines = cleanText(content, 300000).split('\n');
   const blocks = [];
   const {captions}=options;
-  const placedImages = new Set();
   let paragraphLines = [];
-  let graphName = "";
   const flushParagraph = () => {
     const text = paragraphLines.join('').trim();
     splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph,{captions})));
@@ -640,17 +638,6 @@ function contentBlocks(content,options={}) {
     const line = lines[index].trim();
     if (!line) {
       flushParagraph();
-      continue;
-    }
-    if (/^```mermaid\s*$/i.test(line)) {
-      flushParagraph();
-      const mermaidLines = [];
-      index += 1;
-      while (index < lines.length && !/^```\s*$/.test(lines[index].trim())) {
-        mermaidLines.push(lines[index].trimEnd());
-        index += 1;
-      }
-      if (mermaidLines.length) blocks.push(mermaidCodeParagraph(options.wps ? drawingBrief(graphName||"程序流程图",mermaidLines) : mermaidLines));
       continue;
     }
     if (line.includes('|') && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
@@ -682,30 +669,6 @@ function contentBlocks(content,options={}) {
       blocks.push(listParagraph((ordered || bullet)[1].trim(), Boolean(ordered),captions));
       continue;
     }
-    if (/^【非正文结束】/.test(line)) {
-      flushParagraph();
-      continue;
-    }
-    if (/^【非正文/.test(line)) {
-      flushParagraph();
-      const number=line.match(/图\s*(\d+)\s*[-－—–.．]\s*(\d+)/);
-      if(number && /插图位置/.test(line)){
-        const key=number[1]+'-'+number[2];
-        if(placedImages.has(key))continue;
-        placedImages.add(key);
-      }
-      const image=number&&options.images?.[number[1]+'-'+number[2]];
-      if (image&&/插图位置/.test(line)&&ImageRun) {
-        const width=Number(image.width),height=Number(image.height);
-        const scale=Math.min(1,(options.width||CONTENT_WIDTH)/15/width,(image.type==='png'?505:330)/width,(image.type==='png'?360:245)/height);
-        blocks.push(new Paragraph({alignment:AlignmentType.CENTER,keepNext:true,...(options.toc?{indent:{firstLine:0}}:{}),spacing:{before:120,after:100,...(options.toc?{line:240,lineRule:LineRuleType.AUTO}:{})},children:[new ImageRun({type:image.type,data:image.data,transformation:{width:Math.max(1,Math.round(width*scale)),height:Math.max(1,Math.round(height*scale))},altText:{name:image.name||'电路图',title:line,description:image.credit||'项目资料'}})]}));
-        if(image.credit)options.credits?.add('图'+number[1]+'-'+number[2]+'　'+image.credit);
-      } else if(options.wps&&line.includes('Mermaid')){
-        graphName=line.replace(/^.*?[：:]\s*/,'').replace(/】$/,'');
-        blocks.push(annotationParagraph('【非正文·WPS 在线绘图提示　'+graphName+'】',captions));
-      } else blocks.push(annotationParagraph(line,captions));
-      continue;
-    }
     if (/[=＝]/.test(line) && /[（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)]\s*$/.test(line)) {
       flushParagraph();
       blocks.push(formulaParagraph(line,options));
@@ -719,6 +682,7 @@ function contentBlocks(content,options={}) {
       if(target){
         flushParagraph();
         if(!captions.used.has(key)){
+          if(kind==='图')blocks.push(figureParagraph(caption,target,options));
           blocks.push(captionParagraph(caption,target,Boolean(options.toc)));
           captions.used.add(key);
         }
@@ -919,24 +883,6 @@ function documentStyles() {
         quickFormat: true,
         run: { font: FONT_BODY, size: 21, color: '000000' },
         paragraph: { alignment: AlignmentType.CENTER, keepNext: true, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO } },
-      },
-      {
-        id: 'ThesisFigurePlaceholder',
-        name: '论文插图提示',
-        basedOn: 'Normal',
-        next: 'Normal',
-        quickFormat: true,
-        run: { font: FONT_BODY, size: 21, bold: true, color: '000000' },
-        paragraph: { alignment: AlignmentType.CENTER, indent: { firstLine: 0 }, spacing: { before: 120, after: 120, line: 300, lineRule: LineRuleType.AUTO }, border: { top: { style: BorderStyle.DASHED, size: 6, color: '000000' }, bottom: { style: BorderStyle.DASHED, size: 6, color: '000000' }, left: { style: BorderStyle.DASHED, size: 6, color: '000000' }, right: { style: BorderStyle.DASHED, size: 6, color: '000000' } } },
-      },
-      {
-        id: 'ThesisMermaidCode',
-        name: 'WPS绘图说明',
-        basedOn: 'Normal',
-        next: 'Normal',
-        quickFormat: true,
-        run: { font: FONT_MONO, size: 19, color: '000000' },
-        paragraph: { alignment: AlignmentType.LEFT, indent: { left: 240, right: 240, firstLine: 0 }, spacing: { before: 60, after: 60, line: 280, lineRule: LineRuleType.AUTO }, keepLines: true },
       },
       {
         id: 'ThesisTableText',
@@ -1296,6 +1242,11 @@ async function packWpsCompatibleDocx(doc,layout) {
 
 async function buildPaperDocx(input) {
   const data = normalizePayload(input);
+  for(const chapter of data.chapters){
+    Object.assign(chapter,extractFigureNotes(chapter));
+    chapter.content=prepareCaptionLines(chapter,input.artifacts).trim();
+  }
+  data.chapters=data.chapters.filter(chapter=>chapter.content);
   if (!data.title) throw new Error('论文题目不能为空');
   if (data.chapters.length < 1) throw new Error('论文正文不能为空');
   ACTIVE_REFERENCE_BOOKMARKS = new Map(data.references.map((_, index) => [index + 1, `Ref${index + 1}`]));
@@ -1317,16 +1268,19 @@ async function buildPaperDocx(input) {
     ...(data.titleEn ? [englishTitleParagraph(data.titleEn, { cover: true })] : []),
   ];
 
-  const showEnglishTitle=data.titleEn && layout?.num?.englishTitle!=='hide';
-  const frontChildren = [
-    frontHeading('摘  要'),
-    ...(data.abstractCn ? abstractParagraphs(data.abstractCn,cnStyle) : [bodyParagraph('摘要内容待补充。',cnStyle)]),
-    ...(data.keywords ? [keywordParagraph(data.keywords, { spec:layout?.cnk })] : []),
-    ...(showEnglishTitle ? [englishTitleParagraph(data.titleEn, { pageBreakBefore: true })] : [frontHeading('Abstract', { english: true, pageBreakBefore: true })]),
-    ...(showEnglishTitle ? [frontHeading('Abstract', { english: true })] : []),
-    ...(data.abstractEn ? abstractParagraphs(data.abstractEn,enStyle) : [bodyParagraph('Abstract pending.',enStyle)]),
-    ...(data.keywordsEn ? [keywordParagraph(data.keywordsEn, { english:true, spec:layout?.enk })] : []),
-  ];
+  const frontChildren=[];
+  if(data.abstractCn||data.keywords){
+    frontChildren.push(frontHeading('摘  要'));
+    if(data.abstractCn)frontChildren.push(...abstractParagraphs(data.abstractCn,cnStyle));
+    if(data.keywords)frontChildren.push(keywordParagraph(data.keywords, {spec:layout?.cnk}));
+  }
+  if(data.abstractEn||data.keywordsEn){
+    const showEnglishTitle=data.titleEn && layout?.num?.englishTitle!=='hide';
+    if(showEnglishTitle)frontChildren.push(englishTitleParagraph(data.titleEn,{pageBreakBefore:!!frontChildren.length}));
+    frontChildren.push(frontHeading('Abstract',{english:true,pageBreakBefore:!showEnglishTitle&&!!frontChildren.length}));
+    if(data.abstractEn)frontChildren.push(...abstractParagraphs(data.abstractEn,enStyle));
+    if(data.keywordsEn)frontChildren.push(keywordParagraph(data.keywordsEn,{english:true,spec:layout?.enk}));
+  }
 
   const bodySections=[];
   const landscape=String(layout?.margins?.landscape||'').slice(0,80).replaceAll('．','.').split(/[、，,\s]+/)
@@ -1340,7 +1294,6 @@ async function buildPaperDocx(input) {
     return bodySections.at(-1);
   }
   const credits=new Set();
-  for(const chapter of data.chapters)chapter.content=prepareCaptionLines(chapter,input.artifacts);
   const targets=planCaptions(data.chapters,layout),used=new Set();
   data.chapters.forEach((chapter, index) => {
     const heading=chapterHeading(chapter,layout);
@@ -1348,7 +1301,7 @@ async function buildPaperDocx(input) {
     pageSegments(content,chapter.id,landscape).forEach(({content,wide},part)=>{
       const {children,width}=bodySection(wide);
       if(!part)children.push(headingParagraph(heading,1,{pageBreakBefore:index>0&&children.length>0&&layout?.num?.part!=='flow',toc}));
-      children.push(...contentBlocks(content,{images:input.images,wps:input.wps,credits,toc,headingGap:layout?.num?.headingGap,
+      children.push(...contentBlocks(content,{images:input.images,diagrams:chapter.diagrams,onFigureTask:input.onFigureTask,credits,toc,headingGap:layout?.num?.headingGap,
         width,rightNumber:layout?.eq?.rightNumber,captions:{targets,used,chapter:chapter.id}}));
     });
   });
@@ -1370,7 +1323,7 @@ async function buildPaperDocx(input) {
   // The table of contents may require a blank footer while abstracts use Roman numerals.
   const separateContents=layout?.header?.hideTocNumber && layout.header.front!=='hide';
   const contentsChildren=[
-    frontHeading('目  录',{pageBreakBefore:!separateContents,style:layout?'ThesisContentsHeading':undefined}),
+    frontHeading('目  录',{pageBreakBefore:!separateContents&&!!frontChildren.length,style:layout?'ThesisContentsHeading':undefined}),
     contentsField(toc),
     ...(layout?.num?.figureList?captionIndex(targets,'图'):[]),
     ...(layout?.num?.tableList?captionIndex(targets,'表'):[]),
@@ -1396,7 +1349,7 @@ async function buildPaperDocx(input) {
         },
         children: coverChildren,
       },
-      {...sectionParts(layout,geometry,true,data.title),children:frontChildren},
+      ...(frontChildren.length?[{...sectionParts(layout,geometry,true,data.title),children:frontChildren}]:[]),
       ...(separateContents?[{...sectionParts(layout,geometry,true,data.title,{unpaged:true}),children:contentsChildren}]:[]),
       ...bodySections,
     ],
@@ -1445,12 +1398,13 @@ globalThis.PaperDocx = {
   buildPaperDocx,
   buildSchemeDocx,
   normalizePayload,
+  normalizeEnglishKeywords,
   normalizeRepeatedFigureIntroductions,
   thesisLayout: {
     page: 'A4 portrait',
     marginsMm: { top: 25, bottom: 25, left: 30, right: 25, header: 15, footer: 17.5 },
     body: '小四宋体/Times New Roman，1.5倍行距，首行缩进2字符',
-    styles: ['WPS内置正文（ID 1）', 'WPS内置标题1/2/3（ID 2/3/4）', 'WPS内置题注（ID 5）', 'ThesisTableText', 'ThesisFormula', 'ThesisReference', 'ThesisMermaidCode'],
+    styles: ['WPS内置正文（ID 1）', 'WPS内置标题1/2/3（ID 2/3/4）', 'WPS内置题注（ID 5）', 'ThesisTableText', 'ThesisFormula', 'ThesisReference'],
     tables: '标准三线表（顶线、表头线、底线）',
   },
 };

@@ -115,11 +115,27 @@ function hardwareTopics(devices) {
 }
 
 export function hasTestRecords(value='') {
-  const text=String(value || '').trim();
-  if(!text || /^(?:无|暂无|没有|没测|未测|未提供|未进行|未做|尚未|缺少)(?:相关|实际|实测|真实|任何|具体)?(?:测试|测量|实测)?(?:数据|记录|结果)?[。！ ]*$/.test(text))return false;
-  if(/(?:未做|未进行|尚未|没有|暂无|缺少|无)(?:提供|任何|真实|实际)?(?:测试|测量|实测)(?:数据|记录|结果)?|(?:模拟|假设|编造|生成)(?:测试|实验)?数据|仅供参考|没有测过/.test(text) &&
-    !/(?:实际观察|现场记录|测得|实测为|实际响应)[：:\s\d]/.test(text))return false;
-  return !/^(?:预计|期望|预期|计划|拟进行|验证方案|测试要求|测试计划|按方案|自行编写|根据功能|请生成)/.test(text);
+  // The same field accepts observations, instructions and intended test
+  // conditions. An unperformed test differs from a test that actually failed.
+  const notes=String(value || '').normalize('NFKC').replace(/[^\S\n]+/g,'')
+    .split(/[;,。!?\n]|(?:但是|不过|但)(?=实际|实测|现场|观察到|测得)/).filter(Boolean);
+  if(!notes.length)return false;
+  const blank=/^(?:测试|实测|试验|实验)?(?:数据|结果|记录|情况)?[:=]?(?:目前|暂时)?(?:无|暂无|暂缺|没有|没有提供|未提供|未进行|未做|尚未|缺少|未填|不填|不做|留空|待补充|待测|不详|未知|[-/.]+|n\/?a|none|null)(?:真实|实际)?(?:数据|记录|结果)?$/i;
+  const absent=/(?:没有|没|未|暂无|缺少|无|不需要|不用|无需|不做)(?:做过?|进行过?|提供|任何|实际|真实|正式|相关|具体|功能){0,4}的?(?:测试|试验|实验|测量|实测|试过|测(?:过|数据|$))/;
+  const intended=/^(?:(?:功能)?预计|期望|预期|计划|拟进行|准备(?:测试|试验|验证)|按方案|自行编写|根据功能|请生成|(?:只|仅)做[了个]?功能(?:展示|演示)|(?:以下是)?(?:测试|试验|实验|验证)(?:方案|计划|要求|步骤|方法|目的))|(?:老师|学校|客户)(?:要求|希望)|按(?:照)?(?:功能|要求)(?:写|生成|编写)|(?:模拟|假设|编造|生成)(?:测试|实验)?数据|仅供参考/;
+  const observed=/(?:观察到|测得|实测|实际(?:响应|结果|显示|测量|未|没|无)|记录:|测试结果[:为])[:=]?[^\s:=]+/;
+  const outcome=/(?:测试(?:未?通过|失败|成功)|(?:未|没有|没|无)(?:启动|响应|亮|转|动作))$/;
+  let plan=false, missing=false, shortResult=false;
+  for(const note of notes) {
+    if(intended.test(note)) { plan=true; continue; }
+    if(blank.test(note) || absent.test(note) || /^(?:测试|实验|试验)条件/.test(note)) { missing=true; continue; }
+    // Actual observations can accompany a plan or a missing measurement.
+    if(observed.test(note))return true;
+    if(outcome.test(note))shortResult=true;
+  }
+  // Preserve short observations and raw numbers. A planned response alone
+  // cannot establish that an experiment was performed.
+  return !plan && (!missing || shortResult);
 }
 
 export function unsupportedTestClaim(text='') {
@@ -727,9 +743,22 @@ export function controlNotesForTest(project, chapter) {
   return {use:'对照软件章的设计条件写测试步骤、表格判据和预期响应，保留模式、触发动作与异常分支。采集无效、链路中断等已有处理方法的异常，分别在对应功能表中给出触发方法和具体的预期响应，不能只写正常工况。设计条件不证明已经实测。程序和已确认资料优先，冲突时说明验证边界，不自行增加新行为。',conditions:[...notes].slice(0,30)};
 }
 
+// Only flag a claim of chatter suppression in a single-threshold section
+// that also describes repeated switching. Let the editor check actual logic.
+export function softwareControlIssues(chapter,content='') {
+  if(!hasChapterRole(chapter,'software'))return [];
+  const sections=String(content).split(/^(?:#{1,6}\s*)?\d+(?:[.．]\d+){1,3}[ \t　]+/gm);
+  const conflict=sections.some(section=>
+    /单阈值|不设回差|没有回差/.test(section) &&
+    /(?:避免了|防止了|消除(?:了)?|不会出现).{0,32}(?:频繁切换|频繁启停|反复启停|抖动)/.test(section) &&
+    /(?:可能|容易|仍会|仍有).{0,24}(?:切换|启停|抖动)/.test(section) &&
+    !/(?:增加|引入|采用|设置)(?:了)?(?:数字滤波|去抖|延时确认|多次确认|最小启停间隔)/.test(section));
+  return conflict ? ['同一节对单阈值附近是否反复切换的描述有冲突。明确等于阈值时的动作，不把临界值归属写成消除抖动；按实际程序说明控制边界，不新增回差或滤波。'] : [];
+}
+
 // Verify only explicit design behavior. Never infer an observed result from it.
 export function testContextIssues(project, chapter, content) {
-  if(!hasChapterRole(chapter,'test'))return [];
+  if(!hasChapterRole(chapter,'test'))return softwareControlIssues(chapter,content);
   const notes=controlNotesForTest(project,chapter)?.conditions || [];
   const rows=String(content||'').split('\n').filter(line=>/^\s*\|.*\|\s*$/.test(line));
   const invalid=/无效|异常|断开|拔出|失效|越界|超范围|超出范围|断线|故障|读取失败|超时/;
@@ -742,6 +771,19 @@ export function testContextIssues(project, chapter, content) {
   if(notes.some(s=>/(?:断网|离线|断连|通信中断|网络中断|网络断开).{0,24}(?:继续|不影响|仍能|独立运行|仍可)/.test(s))
      && !rows.some(s=>/断网|离线|断连|中断|断开|掉线/.test(s)&&/本地|独立|自动控制|继续|仍然|仍可/.test(s))) {
     issues.push('按软件章约定在联网功能测试表核对断开网络后仍可运行的本地功能，区分预期与实测。');
+  }
+  // Verify a strict boundary in the corresponding table only. Do not
+  // rewrite observations or infer a single shared threshold for other inputs.
+  for(const row of rows){
+    const match=row.match(/(\d+(?:\.\d+)?)\s*(℃|°C|%|％)\s*(以上|以下)/i);
+    if(!match || !/(?:启|开|停|关闭|报警)/.test(row))continue;
+    const strict=match[3]==='以上'?'高于':'低于';
+    const unit=match[2].replace('°C','℃').replace('％','%');
+    const channel=unit==='℃'?'温度':'湿度';
+    if(notes.some(line=>line.includes(channel) && line.replace(/\s+/g,'').replaceAll('°C','℃').replaceAll('％','%').includes(strict+match[1]+unit))){
+      issues.push('验证表中“'+match[0]+'”可能改变软件章严格比较的边界。核对同一输入与动作，分别列明等于阈值和越过阈值时的预期状态。保留原始测量记录。');
+      break;
+    }
   }
   if(!hasTestRecords(project.paper?.materials?.testInfo) && /(?:未提供|资料中没有)(?:原理图|源程序|程序文件|实测数据|测试记录)|不填写实测数值/.test(content)) {
     issues.push('交代测试范围与限制，用验证步骤和判据组织内容，去掉“不填写实测数值”等写作说明。缺乏实测的项目只能写验证方法与预期响应。');
@@ -794,15 +836,16 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
 2. 遵守章节职责，选型、硬件连接、程序逻辑、测试内容不得跨章重复。同一事实只在最合适的位置详细写一次，其他位置最多用一句承担衔接，不得换词复述。completedChapterDigest中已经出现的参数、原理、步骤、结论和图表不得再次详细展开。不得重复已经写过的二级或三级标题；相邻小节不能使用相同的段落开头、论证顺序或结论句式。若两个小节职责接近，应明确各自侧重点并前后衔接，不要复制一套内容后换标题。
 3. 标题必须单独成行且不使用Markdown井号。二级标题严格写成“x.x 标题”，三级标题严格写成“x.x.x 标题”。必须完整保留requiredSections给出的标题并按顺序写作；不得自行增加三级标题。三级标题只承担目录已经确认的分类，不按每个器件、功能或测试项目继续细拆，同类内容在同一标题下用自然段组织。
 4. 不插入源代码，不用具体函数名作为主体介绍。
-5. 以chapterArtifacts为唯一图表清单，器件型号与功能名、英文与中文别名共用同一图位（例如ESP-01S与WiFi模块）。同一图位只写一组标记与一个中文题注，禁止另写“此处插入”、Insert或Figure等重复提示。每个chapterArtifacts项目都必须在对应内容之后出现，不能遗漏。chapterArtifacts中的每张图、每张表和每个公式都已给出唯一编号；图前实质正文中必须恰好出现一次“如图x-x所示”，表前实质正文中必须恰好出现一次“如表x-x所示”，公式前实质正文中必须恰好出现一次“如式（x-x）所示”，均需融入完整分析句，禁止单独成段、漏写、重复引用或自行改号。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”，下一行写“【非正文结束】”，再下一段单独写题注“图x-x 图名”；不得添加拍摄、取景、构图、绘制步骤或冗长标注说明。框架图、软件结构图、程序流程图和通信时序图使用“【非正文·Mermaid图：图x-x 图名】”包住第7条规定的Mermaid代码，在“【非正文结束】”后单独写同号题注。硬件电路小节不重复生成总体结构图，合章时仍按各小节职责和图表清单写作。comparison-table、pin-table和test-table必须直接生成可用的Markdown表格，表题严格写成“表x-x 表名”；每个pin-table只写一个器件，使用“外设信号、主控引脚、连接说明”三列，禁止“信号方向”列。formula必须把公式独占一行并在行末写“（x-x）”，随后解释变量、单位、参数来源和用途。所有非正文提示、题注、表题和公式前后各空一行，绝不能接在正文句末。
+5. 以chapterArtifacts为唯一图表清单，器件型号与功能名、英文与中文别名共用同一图位（例如ESP-01S与WiFi模块）。同一图位只写一组标记与一个中文题注，禁止另写“此处插入”、Insert或Figure等重复提示。每个chapterArtifacts项目都必须在对应内容之后出现，不能遗漏。chapterArtifacts中的每张图、每张表和每个公式都已给出唯一编号；图前实质正文中必须恰好出现一次“如图x-x所示”，表前实质正文中必须恰好出现一次“如表x-x所示”，公式前实质正文中必须恰好出现一次“如式（x-x）所示”，均需融入完整分析句，禁止单独成段、漏写、重复首次引出或自行改号。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”，下一行写“【非正文结束】”，再下一段单独写题注“图x-x 图名”；不得添加拍摄、取景、构图、绘制步骤或冗长标注说明。框架图、软件结构图、程序流程图和通信时序图使用“【非正文·Mermaid图：图x-x 图名】”包住第7条规定的Mermaid代码，在“【非正文结束】”后单独写同号题注。硬件电路小节不重复生成总体结构图，合章时仍按各小节职责和图表清单写作。comparison-table、pin-table和test-table必须直接生成可用的Markdown表格，表题严格写成“表x-x 表名”；每个pin-table只写一个器件，使用“外设信号、主控引脚、连接说明”三列，禁止“信号方向”列。formula必须把公式独占一行并在行末写“（x-x）”，随后解释变量、单位、参数来源和用途。所有非正文提示、题注、表题和公式前后各空一行，绝不能接在正文句末。
 5.1 任意两项视觉内容之间都必须有至少一个不少于${budget.gap}字的实质正文段落。图与图、图与表、表与图、表与表均不得连续出现；中间段落需要分析前一项内容并自然引出后一项，不能只写“如下图/表所示”等过渡句。不同章节不得复用相同的图位标题、Mermaid代码、表格标题或图表说明；器件图片必须放在对应器件选型小节的正文分析之后，不能集中放在章节末尾或放到其他器件小节。
 6. 系统总体功能框架图只在总体方案章节出现一次，使用硬件组成、数据方向和控制方向说明系统；硬件设计章节只用电路图和分器件引脚表表达硬件，不再生成同义结构图。软件设计章节的系统软件功能模块图只写程序任务划分与调用层级，不逐个罗列硬件器件和型号，不得照搬总体方案章节框架图的主要节点或连接关系。如果两张图只是更换标题而节点与连线基本相同，必须重画软件图。
-7. 框架图、结构图、流程图和时序图固定使用独占一行的“【非正文·Mermaid图：图x-x 图名】”，下一行用三个反引号加mermaid开启代码围栏，末尾关闭代码围栏，再单独写“【非正文结束】”和题注“图x-x 图名”。系统总体功能框架图使用flowchart LR，系统软件功能模块图使用flowchart TD，均控制在9个节点以内。程序流程图必须使用flowchart TD，起点写成A([开始])，终点使用唯一的“([结束])”节点；主程序流程图表达系统调度，核心功能流程图按共享判断链覆盖一组相关功能，驱动的固定读写步骤优先用正文或一张代表性时序图说明，不能同时生成内容相近的驱动流程图和功能逻辑流程图。主干自上而下，分支在1至2步内汇合，主流程6至9个节点、核心功能5至9个节点，最多2个判断节点，判断分支只用“是/否”等短标签。每个节点使用4至12字短句，不画交叉回线、多个结束节点或无出口分支。通信或严格时序图必须使用flowchart LR，让时间从左向右横向推进，包含开始、发起、应答、数据传输、异常或超时处理和唯一结束节点，禁止使用sequenceDiagram或flowchart TD画成纵向时序。所有Mermaid图禁止subgraph、style、classDef、HTML标签、重复节点和无意义堆叠。
+7. 框架图、结构图、流程图和时序图固定使用独占一行的“【非正文·Mermaid图：图x-x 图名】”，下一行用三个反引号加mermaid开启代码围栏，末尾关闭代码围栏，再单独写“【非正文结束】”和题注“图x-x 图名”。系统总体功能框架图使用flowchart LR，系统软件功能模块图使用flowchart TD，均控制在9个节点以内。程序流程图必须使用flowchart TD，起点写成A([开始])，终点使用唯一的“([结束])”节点；持续轮询也必须有唯一终点，例如完成本轮后“G --> H([结束])”和“H --> B”，B为循环采集入口，不能回到上电初始化。主程序流程图表达系统调度，核心功能流程图按共享判断链覆盖一组相关功能，驱动的固定读写步骤优先用正文或一张代表性时序图说明，不能同时生成内容相近的驱动流程图和功能逻辑流程图。主干自上而下，分支在1至2步内汇合，主流程6至9个节点、核心功能5至9个节点，最多2个判断节点，判断分支只用“是/否”等短标签。每个节点使用4至12字短句，不画交叉回线、多个结束节点或无出口分支。通信或严格时序图必须使用flowchart LR，让时间从左向右横向推进，包含开始、发起、应答、数据传输、异常或超时处理和唯一结束节点，禁止使用sequenceDiagram或flowchart TD画成纵向时序。所有Mermaid图禁止subgraph、style、classDef、HTML标签、重复节点和无意义堆叠。
 8. 时序图只用于确有通信或严格时序的功能，必须横向绘制。公式只用于真实计算，必须解释变量、单位、参数来源和用途。
 9. 表格使用标准Markdown表格，表题“表x-x 表名”单独一行并放在表格之前。每张表最多5列、10行数据；内容较多时必须主动按功能、模块或测试项目拆成多张表，并为每张表补一段承接分析，绝不能输出超长表格后再依赖导出端截断。表格前后必须有实质分析，不能让两张表连续出现。导出端会统一转换为三线表，不要在表格中模拟竖线装饰或合并单元格。
 10. 不得虚构型号、引脚、出版信息、性能数据或测量结论。只根据testInfo报告实测结果，其余写功能验证方法与预期响应。摘要和总结也要遵守这一要求。
 11. 正文必须按论点自然分段，每段只承担一个主要观点，通常控制在${budget.paragraph}个中文字符，单段不得超过380个中文字符；内容转入新的器件、依据、步骤、条件、现象或结论时必须另起一段。段落之间使用一个空行分隔，不得把整节内容写成一块，也不得把每句话机械拆成一段。避免连续重复总结；“本文”“本系统”“该系统”等开头不得机械重复。禁止同义改写前文、重复介绍器件作用、重复解释同一连接或在测试章重述程序流程。
 12. 依据powerNotes说明整机输入。设计输入已由powerNotes确定时，写明设计取值，不能沿用旧摘要或写作提要中“整机输入未明确”的说法。不写“资料未提供”“请核对实物”等编辑提示。没有记录的操作写成验证方法。标定常数、接口参数未给定时说明其确定方法。控制流程中的每个按键需明确模式和长短按，程序、图示与测试保持一致，式中变量解释必须在下一节标题前完成。默认的外部 5V 是设计约定，不能据此认定每个芯片都接5V，也不能推断USB接口、稳压电路或实测结果。图表计划没有独立电源图时用文字说明供电，不追加插图提示。inputWarnings是复核提醒，不能作为已确认依据。缺少或有冲突的引脚仅说明接口作用和信号方向，不补写具体脚号，未识别出的板卡不作推断。元件参数以方案与原理图为准，不虚构供电方式、上拉电阻值和屏幕尺寸。按pcbPolicy说明实际设计，不能编造层数、尺寸或生产测试结果。
+12.1 统一各段与流程图中的执行顺序。同一个任务的采样、判定、执行、刷新先后关系不能颠倒，设计选择与程序已实现的行为要分清。表格和正文逐项核对触发、等于临界值、恢复的条件。严格区分“大于”和“大于等于”，不要用含义易混的“以上、以下”代替，不得将单阈值写成回差控制，等号归属不能消除阈值附近的反复切换。无实测记录时，测试章节按验证方法写，表头用“预期响应”“判断依据”。保留试验范围和局限，不交代撰稿过程或要求读者补材料。
 13. 目标有效正文约${target}个中文字符，标题、表格、图位、Mermaid代码和非正文说明不计入有效正文。各章应控制在目标值上下约10%内，信息已经完整时不要继续堆叠背景套话、重复总结或图表来超量扩写。`;
   const userPayload = {
     title: project.title,
@@ -847,7 +890,7 @@ export function buildChapterMessages({ project, chapter, outline, artifacts, com
   ];
 }
 
-export const abstractRepairGuide='两种语言的末段都要具体说明如何判断设计是否满足要求。缺少试验记录时只写操作、预期响应、判据和验证范围，严禁声称已实测、运行成功或达到某个性能。引脚和程序只有设计建议时如实说明依据和边界，保留不确定性、故障与限制，避免以“资料未提供”或“未形成实测结论”这样的编辑用语收尾。不得因润色把建议写成已实现。';
+export const abstractRepairGuide='致谢不添加未在资料中记录的调试经历、故障修复和实测结果。每个英文关键词词条的首字母大写，多词短语仅大写开头，保留 STM32、WiFi、pH 等缩写和专有写法。两种语言的末段都要具体说明如何判断设计是否满足要求。缺少试验记录时只写操作、预期响应、判据和验证范围，严禁声称已实测、运行成功或达到某个性能。引脚和程序只有设计建议时如实说明依据和边界，保留不确定性、故障与限制，避免以“资料未提供”或“未形成实测结论”这样的编辑用语收尾。不得因润色把建议写成已实现。';
 
 export function canUseFrontMatterRevision(before, after, oldIssues, newIssues) {
   if(!after || newIssues.length>=oldIssues.length || newIssues.some(issue=>!oldIssues.includes(issue)))return false;
@@ -864,11 +907,11 @@ export function buildExtrasMessages(project) {
 
 不得将设计目标、推测或预期响应写成测试通过或已取得的性能。摘要绝对禁止出现具体器件型号、芯片料号、引脚、寄存器、函数名、阈值、测试次数以及带单位的具体测试数据；STM32F103C8T6、DHT11、ESP-01S等只能概括为“微控制器、传感器、无线通信模块”等类别。不得引用参考文献，不写图表编号，不夸大创新性，不出现“尚未实现、未完成、受条件限制”等表述。英文摘要与中文含义一致并遵守相同禁令。
 
-中文关键词和英文关键词各3至5个，顺序和含义一一对应；中文使用全角分号，英文使用英文分号。致谢自然具体，围绕选题分析、硬件调试、程序验证和论文整理过程表达，不出现任何人名、学校名或单位名，不使用“时光荏苒”等模板开头，不写系统不足。只返回JSON：{"titleEn":"","abstractCn":"","abstractEn":"","keywords":"3至5个中文关键词，以分号分隔","keywordsEn":"3至5个英文关键词，以英文分号分隔","acknowledgment":""}`,
+中文关键词和英文关键词各3至5个，顺序和含义一一对应；中文使用全角分号，英文使用英文分号。每个英文关键词词条的首字母大写，多词短语仅大写开头，保留 STM32、WiFi、pH 等缩写和专有写法。致谢以感谢具体帮助为主，不复述技术方案；资料未记录的调试经历、修复过程和实测结果不得编写。围绕选题分析、设计讨论和论文整理表达感谢，不出现任何人名、学校名或单位名，不使用“时光荏苒”等模板开头，不写系统不足。只返回JSON：{"titleEn":"","abstractCn":"","abstractEn":"","keywords":"3至5个中文关键词，以分号分隔","keywordsEn":"3至5个英文关键词，以英文分号分隔","acknowledgment":""}`,
     },
     {
       role: 'system',
-      content: '中文摘要和英文摘要都必须分为2至3个自然段，用空行分隔，概述课题目的、设计、验证范围与结论。只有 testInfo 中记录的观察结果可以写成实测结论。无记录时介绍设计可验证的功能和验证方法，两种语言都不写测试通过、实验表明或虚构性能。保留已提供的故障和限制。没有测试记录时，在摘要末段说明可验证的功能边界和判定依据，避免把资料收集情况或编辑过程当作论文结论。不得把测试方法改写成已经完成的结果。',
+      content: '中文摘要和英文摘要都必须分为2至3个自然段，用空行分隔，概述课题目的、设计、验证范围与结论。只有 testInfo 中记录的观察结果可以写成实测结论。无记录时介绍设计可验证的功能和验证方法，两种语言都不写测试通过、实验表明或虚构性能。保留已提供的故障和限制。没有测试记录时，在摘要末段说明可验证的功能边界和判定依据，避免把资料收集情况或编辑过程当作论文结论。无试验记录时，用“验证方案以…为判据”等学术表述说明证据范围，不能编造已做演示、调试成功或测试经历。不得把测试方法改写成已经完成的结果。',
     },
     { role: 'user', content: JSON.stringify({ title: project.title, writingFocus:writingFocus(project.paper), testInfo: project.paper.materials?.testInfo || '未提供', chapters }, null, 2) },
   ];
@@ -900,6 +943,7 @@ export function buildAuditMessages(project) {
       '总体方案章节系统总体功能框架图表达硬件组成和信息流，软件设计章节系统软件功能模块图表达程序任务与调用层级，两图节点及连接关系没有同义重复',
       '所有通信或严格时序图都使用flowchart LR按时间从左向右横向展开，没有sequenceDiagram或纵向时序图',
       '测试仅使用有依据的测量记录，或以功能判据替代测量结论，包含不超过5列10行的表格',
+      '首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。检查论文正文和中英文摘要，删除写作指令、补图提醒、模板占位和面向作者的修改说明。保留非正文图位和图形代码，由网站单独处理。',
       '每张图都按给定图号在对应正文中恰好出现一次“如图x-x所示”，选型位置的器件图也没有漏引',
       '每张表都按给定表号在对应正文中恰好出现一次“如表x-x所示”，表题、表名和数据表一一对应',
       '每个计划公式都按给定编号在对应正文中恰好出现一次“如式（x-x）所示”，公式编号、变量、单位和用途完整',

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#102158">
   <title>雄鸡工作室｜单片机方案与论文</title>
   <link rel="icon" href="studio-mark.svg">
-  <link rel="stylesheet" href="styles.css?v=20261223-9">
+  <link rel="stylesheet" href="styles.css?v=20261223-10">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
   <link rel="stylesheet" href="intake.css?v=20261217-3">
   <link rel="stylesheet" href="paper-layout.css?v=20261222-3">
@@ -433,15 +433,17 @@
                 <div id="quality-issues"></div>
               </div>
 
+              <details id="delivery-report" class="outline-preview delivery-report" hidden></details>
               <div class="generation-actions">
                 <button class="button button-secondary" id="btn-download-previous" type="button" hidden>下载上一稿</button>
                 <button class="button button-secondary" id="btn-download-draft" type="button" disabled>下载当前稿</button>
                 <button class="button button-quiet" id="btn-pause-generation" type="button" hidden>暂停</button>
                 <button class="button button-primary button-large" id="btn-start-generation" type="button">开始生成论文</button>
               </div>
-              <p class="download-note">DOCX已绑定“正文、标题 1/2/3、题注、表格文字”等WPS样式，修改对应样式即可统一更新同类内容格式。</p>
+              <p class="download-note">DOCX 保留 WPS 样式和自动题注。下载后，待补图片和绘图提示会按图号列在本页。</p>
               <details class="compact-details">
                 <summary>在 WPS 中增删图表、更新目录</summary>
+                <p>DOCX 已绑定“正文、标题 1/2/3、题注、表格文字”等 WPS 样式，修改对应样式即可统一更新同类内容格式。</p>
                 <p>替换预留图片时请保留下方题注。删除图表时请一并删除题注。</p>
                 <p>按章编号（图 3-1）时，请复制同章的完整图题或表题到新位置，只改名称。全文连续编号（图 1）也可用「引用 → 插入题注」，沿用“图”或“表”标签。单独粘贴图片不会增加题注。</p>
                 <p>图题放在图片下方，表题放在表格上方。按 Ctrl+A 全选，再按 F9 更新编号和引用。若图表前的引用仍显示旧编号，请再更新一次。最后右键单击目录，选择「更新域 → 更新整个目录」。</p>
@@ -515,7 +517,7 @@
   <script src="vendor/pdf.min.js"></script>
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
-  <script src="docx-export.js?v=20261223-9"></script>
-  <script type="module" src="app.js?v=20261223-9"></script>
+  <script src="docx-export.js?v=20261223-10"></script>
+  <script type="module" src="app.js?v=20261223-10"></script>
 </body>
 </html>

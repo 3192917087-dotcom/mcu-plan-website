@@ -56,10 +56,11 @@ srv.stdout.once('data', async () => {
       const images=await paperImages({id:'sample',paper:{materials:{schematicFiles:[{crops}]},artifacts}});
       const body=artifacts.map(a=>{const title=('图'+a.figureNumber.replace('图','')+' '+a.title);return '【非正文·插图位置：'+title+'】\n【非正文结束】\n'+title}).join('\n');
       const flow=['【非正文·Mermaid图：图4-1 主程序流程图】','```mermaid','flowchart TD','A([开始]) --> B[初始化] --> C[采集温度] --> D{超限吗}','D -->|是| E[报警]','D -->|否| F[刷新显示]','E --> F','F --> G([结束])','```','【非正文结束】','图4-1 主程序流程图'].join('\n');
-      const blob=await PaperDocx.buildPaperDocx({title:'本地图文导出检查',wps:true,images,chapters:[{id:'2',title:'验证',content:body+'\n'+flow}]});
+      const tasks=[];
+      const blob=await PaperDocx.buildPaperDocx({title:'本地图文导出检查',wps:true,images,onFigureTask:task=>tasks.push(task),chapters:[{id:'2',title:'验证',content:body+'\n'+flow}]});
       const f=new FileReader();
       const url=await new Promise((resolve,reject)=>{f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(blob)});
-      return {keys:Object.keys(images),labels:crops.map(c=>c.label),png:crops[0]?.image,doc:url.split(',')[1]};
+      return {tasks,keys:Object.keys(images),labels:crops.map(c=>c.label),png:crops[0]?.image,doc:url.split(',')[1]};
     }, Array.from(pdf));
     const doc=Buffer.from(result.doc,'base64');
     fs.writeFileSync(path.join(out,'media.docx'),doc);
@@ -73,9 +74,13 @@ srv.stdout.once('data', async () => {
     assert.deepEqual(result.keys,['2-1','3-1']);
     assert.equal(result.labels.length,2);
     assert.equal((xml.match(/<w:drawing>/g)||[]).length,2);
-    for(const word of ['WPS 在线绘图提示','开始','结束','沿“是”分支','沿“否”分支','返回「采集温度」','插图位置：图3-2']) assert.ok(words.includes(word),word);
-    assert.ok(!words.includes('插图位置：图2-1'));
-    assert.ok(!words.includes('flowchart TD'));
+    assert.equal(result.tasks.length,2);
+    assert.deepEqual(result.tasks[0],{number:'3-2',title:'缺图样例',prompt:''});
+    assert.equal(result.tasks[1].number,'4-1');
+    for(const word of ['开始','结束','沿“是”分支','沿“否”分支','返回「采集温度」']) assert.ok(result.tasks[1].prompt.includes(word),word);
+    assert.doesNotMatch(xml,/非正文|插图位置|WPS 在线绘图提示|沿“是”分支|采集温度|flowchart TD/);
+    assert.match(words,/图3-2 缺图样例/);
+    assert.match(words,/图4-1 主程序流程图/);
   } catch(e){console.error(e);process.exitCode=1}
   finally{await browser?.close();srv.kill()}
 });

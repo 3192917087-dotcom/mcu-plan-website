@@ -39,7 +39,7 @@ B --> C[输出层]
 |---|---|---|
 | STM32F103C8T6 | 充足 | 选用 |
 
-表中结果说明所选主控能够覆盖当前外设接口。`,
+表2-1中结果说明所选主控能够覆盖当前外设接口。`,
   },
   4: {
     id: '4',
@@ -62,18 +62,19 @@ const unsynchronized = `系统数据关系见图2-1中所示，另一处仍写�
 【非正文结束】`;
 const synchronized = synchronizeArtifactPresentation(unsynchronized, [artifacts[0]]);
 assert.equal((synchronized.match(/如图2-1所示/g) || []).length, 1);
-assert.match(synchronized, /另一处仍写成该图/);
+assert.match(synchronized, /另一处仍写成见图2-1/);
+assert.doesNotMatch(synchronized,/该图|该表/);
 assert.match(synchronized, /【非正文·插图位置：图2-1 系统总体功能框架图】/);
 assert.equal((synchronized.match(/^图2-1 系统总体功能框架图$/gm) || []).length, 1);
 assert.equal(synchronizeArtifactPresentation(synchronized, [artifacts[0]]), synchronized, '同步操作必须可重复执行且不新增题注');
 
 const brokenChapters = structuredClone(goodChapters);
 brokenChapters[2].content = brokenChapters[2].content
-  .replace('主控依据', '同时见图2-1所示，主控依据')
+  .replace('主控依据', '同时如图2-1所示，主控依据')
   .replace('如表2-1所示', '如表所示')
   .replace('\n图2-1 系统总体功能框架图\n', '\n图2-2 系统总体功能框架图\n');
 const broken = validateArtifactLedger({ artifacts, chapters: brokenChapters });
-assert.ok(broken.some(item => item.id.includes('raw-reference-count-figure:2-1')), '重复图号引用必须被发现');
+assert.ok(broken.some(item => item.id.includes('reference-count-figure:2-1')), '重复首次引出必须被发现');
 assert.ok(broken.some(item => item.id.includes('reference-unnumbered-2-table')), '不带编号的表引用必须被发现');
 assert.ok(broken.some(item => item.id.includes('figure-caption-figure:2-1')), '错误图题编号必须被发现');
 
@@ -138,3 +139,34 @@ explained[4].content += '\n\nd = v * t / 2';
 assert.ok(validateArtifactLedger({ artifacts, chapters: explained }).some(item => item.id.startsWith('artifact-formula-unnumbered')), '真实的未编号独立公式仍需报告');
 
 console.log(JSON.stringify({ artifacts: artifacts.length, brokenIssues: broken.length, unplannedIssues: unplanned.length, status: 'ok' }));
+
+const vague = goodChapters[2].content
+  .replace('如图2-1所示','如下图所示')
+  .replace('表2-1中结果','该表格中结果')
+  .replace('A[采集层]', 'A[该图中的采集层]') + '\n\n由上表可知，所选主控能够满足要求。该图中信号分两路。此图表明主控负责调度。';
+const fixed = synchronizeArtifactPresentation(vague,artifacts.slice(0,2));
+assert.match(fixed,/表2-1中结果.*\n\n由表2-1可知.*图2-1中信号分两路。图2-1表明/);
+assert.match(fixed,/A\[该图中的采集层\]/);
+assert.equal(synchronizeArtifactPresentation(fixed,artifacts.slice(0,2)),fixed);
+assert.deepEqual(validateArtifactLedger({artifacts:artifacts.slice(0,2),chapters:{2:{content:fixed}}}),[]);
+const pair = manyArtifacts.filter(x=>x.type==='device-image');
+const explicit='2.1 电源\n图2-1 电路一\n该图中包含开关。线路如下图所示。\n图2-10 电路二\n上图的输入端接电源。该表达式适用于该表面。流程图中仅标记支路。';
+const out=synchronizeArtifactPresentation(explicit,pair);
+assert.match(out,/图2-1中包含开关。线路如图2-10所示。[\s\S]*图2-10的输入端接电源。该表达式适用于该表面。流程图中仅标记支路。/);
+const uncertain='2.1 系统\n图2-1和图2-10均显示模块。该图有两段。\n2.2 接口\n该图用于显示。表2-9中给出数据。';
+assert.equal(synchronizeArtifactPresentation(uncertain,pair),uncertain);
+const badRefs=validateArtifactLedger({artifacts:pair,chapters:{2:{content:uncertain}}});
+assert.equal(badRefs.filter(x=>x.id.startsWith('artifact-reference-vague')).length,2);
+assert.ok(badRefs.some(x=>x.id.includes('reference-unknown-table-2-9')));
+
+const loopPlan=[{chapterId:'4',figureNumber:'4-1',type:'flowchart',title:'主程序流程图'}];
+const loop='【非正文·Mermaid图：图4-1 主程序流程图】\n\x60\x60\x60mermaid\nflowchart TD\nA([开始]) --> B[初始化]\nB --> C[读取温度]\nC --> D{有效}\nD -- 是 --> E[刷新输出]\nD -- 否 --> E\nE --> C\n\x60\x60\x60\n【非正文结束】\n图4-1 主程序流程图';
+const loopFixed=synchronizeArtifactPresentation(loop,loopPlan);
+assert.ok(loopFixed.includes('E --> CycleEnd([结束])\nCycleEnd --> C'));
+assert.equal(synchronizeArtifactPresentation(loopFixed,loopPlan),loopFixed);
+const detached=loop.replace('E --> C','E --> C\nC --> I([结束])');
+const endFixed=synchronizeArtifactPresentation(detached,loopPlan);
+assert.ok(endFixed.includes('E --> I([结束])\nI --> C'));
+assert.ok(!endFixed.includes('C --> I([结束])'));
+assert.equal(synchronizeArtifactPresentation(endFixed,loopPlan),endFixed);
+assert.ok(!synchronizeArtifactPresentation(loop.replace('E --> C','E -- 否 --> C'),loopPlan).includes('CycleEnd'));

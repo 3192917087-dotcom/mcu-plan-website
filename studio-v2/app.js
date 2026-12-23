@@ -1,9 +1,10 @@
-import { mountPaperLayout, resolvePaperLayout } from './paper-layout.js?v=20261222-3';
+import { cleanDeliveryText, showDeliveryReport, orderExportReferences } from './paper-delivery.js?v=20261223-10';
+import { mountPaperLayout, resolvePaperLayout } from './paper-layout.js?v=20261223-10';
 import { structureSettings, structureFor, assignStructure } from './paper-structures.js?v=20261217-3';
 import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261222-3';
 import { applyPowerPolicy } from './power-policy.js?v=20261222-3';
 import { parseDeviceLine, resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261221-4';
-import { guideWriting, styleWarnings } from './writing-policy.js?v=20261221-4';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261223-10';
 import { mountIntake, showCircuitPreviews } from './intake.js?v=20261222-3';
 import {shouldReadProgram, templateMode, maskSecrets} from './program-reader.js?v=20261222-3';
 import {paperImages,readCircuitPage} from './paper-media.js?v=20261222-3';
@@ -13,7 +14,7 @@ import * as Store from './storage.js?v=20261222-3';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices, isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { schematicPinLookup } from './schematic-evidence.js?v=20261222-3';
-import * as Prompts from './prompts.js?v=20261223-9';
+import * as Prompts from './prompts.js?v=20261223-10';
 import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261223-9';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261222-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261222-3';
@@ -21,10 +22,10 @@ import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterial
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261223-9';
 import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261223-9';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261223-9';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261222-3';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-10';
 import { allPins, compatiblePins } from './pin-data.js?v=20261222-3';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261222-3';
-import * as Rules from './rules.js?v=20261217-3';
+import * as Rules from './rules.js?v=20261223-10';
 import {
   FIGURE_ARTIFACT_TYPES,
   TABLE_ARTIFACT_TYPES,
@@ -33,11 +34,11 @@ import {
   mergeFinalQualityIssues,
   synchronizeArtifactPresentation,
   validateArtifactLedger,
-} from './paper-quality.js?v=20261222-3';
+} from './paper-quality.js?v=20261223-10';
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261223-9';
+const APP_VERSION = '20261223-10';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -53,7 +54,7 @@ const MOTIVATION_REFRESH_MAX_MS = 4 * 60 * 1000;
 const MOTIVATION_SCHEDULE_VERSION = 2;
 const MOTIVATION_AI_INTERVAL = 4;
 const DEFAULT_BODY_CHARS = 15000;
-const QUALITY_ENGINE_VERSION = 6;
+const QUALITY_ENGINE_VERSION = 7;
 const MAX_PROGRAM_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_PROGRAM_TOTAL_CHARS = 240000;
 const PROGRAM_FILE_EXTENSIONS = new Set([
@@ -3688,7 +3689,7 @@ function prepareReferenceRecords() {
   if (project.paper.materials.useReferencesInPaper === false) {
     project.paper.referenceRecords = [];
     activeChapterRecords(project.paper).forEach(chapter => {
-      if (chapter?.content) chapter.content = String(chapter.content).replace(/\[(\d+)\]/g, '');
+      if (chapter?.content) chapter.content = String(chapter.content).replace(/(?<![A-Za-z0-9_\]])\[(\d+)\]/g, '');
     });
     return project.paper.referenceRecords;
   }
@@ -3897,7 +3898,7 @@ function normalizeChapterText(value, chapter) {
     .replace(/【非正文·图[^】]*(?:待插入|插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/【非正文·(?:待插入|此处插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/\n{3,}/g, '\n\n');
-  if (!hasChapterRole(chapter, 'introduction')) text = text.replace(/\[(\d+)\]/g, '');
+  if (!hasChapterRole(chapter, 'introduction')) text = text.replace(/(?<![A-Za-z0-9_\]])\[(\d+)\]/g, '');
   return text.trim();
 }
 
@@ -3906,12 +3907,19 @@ function requiredTertiaryHeadings(chapter) {
 }
 
 function missingRequiredHeadings(chapter, content) {
-  const text = String(content || '').replace(/．/g, '.');
-  return (chapter?.sections || []).filter(section => /^\d+\.\d+(?:\.\d+)?\s+/.test(section)).filter(section => {
-    const normalized = section.replace(/．/g, '.');
-    const number = normalized.match(/^(\d+\.\d+(?:\.\d+)?)/)?.[1];
-    const expected=normalized.replace(/\s+/g,'');
-    return number && !text.split('\n').some(line=>line.trim().replace(/^#{1,6}\s*/, '').replace(/\s+/g,'')===expected);
+  const text = String(content || '').replace(/．/g,'.')
+    .replace(/【非正文(?:·[^】]*)?】[\s\S]*?【非正文结束】|\x60{3}[\s\S]*?\x60{3}/g,'\n')
+    .replace(/^[ \t　]*\|.*\|[ \t　]*$|^[ \t　]*[图表]\s*\d+\s*[-－—–.]\s*\d+[ \t　]+[^。\n]+$/gm,'');
+  const headings=[...text.matchAll(/^[ \t　]*(?:#{1,6}[ \t]*)?(\d+(?:\.\d+){1,3})[ \t　]+[^\n]+$/gm)];
+  const planned=(chapter?.sections || []).filter(section=>/^\d+(?:[.．]\d+){1,3}\s+/.test(section));
+  const key=s=>s.replace(/．/g,'.').replace(/^#{1,6}/,'').replace(/\s+/g,'');
+  return planned.filter(section=>{
+    const index=headings.findIndex(m=>key(m[0].trim())===key(section));
+    if(index<0)return true;
+    const current=headings[index], next=headings[index+1];
+    if(next?.[1].startsWith(current[1]+'.'))return false;
+    const body=text.slice(current.index+current[0].length,next?.index??text.length).trim();
+    return !/[\p{L}]/u.test(body) || /^(?:如[图表][\d-]+所示|待补充|待完善)[。.]?$/.test(body);
   });
 }
 
@@ -3957,7 +3965,8 @@ function mermaidFlowIssues(block, artifactTitle = '流程图') {
   if ((code.match(/\(\[\s*开始\s*\]\)/g) || []).length !== 1 || (code.match(/\(\[\s*结束\s*\]\)/g) || []).length !== 1) issues.push(`${artifactTitle}必须各有且只有一个“开始”和“结束”节点`);
   if (!/\(\[\s*开始\s*\]\)/.test(code) || !/\(\[\s*结束\s*\]\)/.test(code)) issues.push(`${artifactTitle}的开始和结束必须使用圆角终止节点`);
   if (nodeIds.size < 5) issues.push(`${artifactTitle}少于5个有效节点`);
-  if (nodeIds.size > 9 || lines.length > 18) issues.push(`${artifactTitle}过于复杂，应精简到9个节点以内`);
+  const taskCount=nodeIds.size-Number(/\bCycleEnd\(\[结束\]\)/.test(code));
+  if (taskCount > 9 || lines.length > 18) issues.push(`${artifactTitle}过于复杂，应精简到9个节点以内`);
   if ((code.match(/\{[^{}]+\}/g) || []).length > 2) issues.push(`${artifactTitle}判断节点超过2个，分支需要归纳`);
   if (!/\{[^{}]+\}/.test(code) || !/(?:--\s*(?:是|否)\s*-->|-->\|(?:是|否)\|)/.test(code)) issues.push(`${artifactTitle}缺少简洁的是/否判断分支`);
   if (/\b(?:subgraph|classDef|style|click)\b|<\/?[A-Za-z][^>]*>/i.test(code)) issues.push(`${artifactTitle}包含不必要的样式、子图或HTML语法`);
@@ -4066,11 +4075,12 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
   const budget=Prompts.proseBudget(chapter,chapterArtifacts);
   let bestContent = restorePhotoSlots(chapter,synchronizeArtifactPresentation(content, chapterArtifacts),chapterArtifacts);
   for (let pass = 0; pass < 2; pass += 1) {
-    const missingHeadings = missingRequiredHeadings(chapter, bestContent);
+    const missingHeadings = missingRequiredHeadings(chapter, cleanDeliveryText(bestContent));
     const ledgerIssues = validateArtifactLedger({ artifacts: chapterArtifacts, chapters: { [chapter.id]: { id: chapter.id, content: bestContent } }, outline: project.paper.outline }).map(item => item.message);
     const gaps = missingPlannedItems([{id:chapter.id, content:bestContent}], chapterArtifacts);
     const contextIssues = Prompts.testContextIssues?.(project,chapter,bestContent) || [];
     const detailIssues = unique([
+      ...(cleanDeliveryText(bestContent)!==bestContent.trim()?['去除作者提示、编辑说明和未填占位，保留图位、图形代码和技术内容。']:[]),
       ...contextIssues,
       ...gaps.map(item=>'必须优先补入 '+item+'，照抄标题并按指定小节放置。图位需配独立题注，表题后紧接有表头、分隔行和数据行的 Markdown 表格。'),
       ...artifactDetailIssues(bestContent, chapterArtifacts), ...ledgerIssues]);
@@ -4079,23 +4089,23 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
     const originalChars=countBodyChars(bestContent);
     const oversize=originalChars>Math.ceil(budget.target*1.32);
     if (!missingHeadings.length && !detailIssues.length && !duplicateIssues.length && !paragraphIssues.length && (!oversize||pass>0)) return bestContent;
-    const raw = isKimiWorkflow() ? await requestKimiChapterRepair(chapter, bestContent, [...missingHeadings.map(item => `缺少目录标题：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], signal) : await callAi([
+    const raw = isKimiWorkflow() ? await requestKimiChapterRepair(chapter, bestContent, [...missingHeadings.map(item => `缺少目录标题或小节正文：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], signal) : await callAi([
       {
         role: 'system',
         content: `你是本科论文章节质量补强编辑。${budget.instruction}${oversize?'现有正文约'+originalChars+'字，压缩重复背景和逐行复述表格的句子，保留有效信息。':''}请在不删减有效信息、不改变确认事实、不增加新器件/引脚/功能的前提下，修复指定章节的标题、图表说明和跨章重复问题。优先补齐problemsToRepair中列出的每一项图表、公式、表格或Mermaid流程图，不得遗漏。requiredSections中的二级、三级标题必须全部出现且顺序不变，三级标题数量以目录为准，不得擅自压缩。对标记为跨章重复的段落必须按照本章唯一职责重新组织：删除在前文已经完整介绍的参数、原理、接线或程序步骤，只保留一句必要衔接，再补入本章专属分析，禁止仅替换同义词。
 
-每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。artifacts中的每张图都按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表都按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式都按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”，不得漏引、复用编号或单独成段。程序流程图使用flowchart TD，开始和结束各一个且使用圆角终止节点，主干自上而下、最多9个节点和2个判断节点，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts及本章职责分配，第三章只写硬件，第四章只写软件。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
+每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。artifacts中的每张图都按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表都按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式都按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”，不得漏引、混用编号或单独成段。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。程序流程图使用flowchart TD，必须实际写出 A([开始]) 和唯一的 Z([结束])，持续轮询先完成本轮，再从 Z 回到采集入口，不回到初始化。核对判断分支与正文，读取失败时严格按正文所述路径运行。主干自上而下、最多9个节点和2个判断节点，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts及本章职责分配，第三章只写硬件，第四章只写软件。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
       },
-      { role: 'user', content: JSON.stringify({ pass: pass + 1, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, chapterResponsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), completedChapterLedger: completedDigest(), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), chapterArtifacts, problemsToRepair: [...missingHeadings.map(item => `缺少目录标题：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], existingChapter: bestContent }, null, 2) },
+      { role: 'user', content: JSON.stringify({ pass: pass + 1, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, chapterResponsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), completedChapterLedger: completedDigest(), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), chapterArtifacts, problemsToRepair: [...missingHeadings.map(item => `缺少目录标题或小节正文：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], existingChapter: bestContent }, null, 2) },
     ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, `内容补强${pass ? '复核' : ''}`) });
     const revised = restorePhotoSlots(chapter,synchronizeArtifactPresentation(normalizeChapterText(raw, chapter), chapterArtifacts),chapterArtifacts);
     const revisedLedger = validateArtifactLedger({ artifacts: chapterArtifacts, chapters: { [chapter.id]: { id: chapter.id, content: revised } }, outline: project.paper.outline });
     const revisedContext = Prompts.testContextIssues?.(project,chapter,revised) || [];
-    const revisedProblems = revisedContext.length + missingRequiredHeadings(chapter, revised).length + unique([...artifactDetailIssues(revised, chapterArtifacts), ...revisedLedger.map(item => item.message)]).length + unique([...internalDuplicateIssues(revised), ...crossChapterDuplicateIssues(chapter.id, revised), ...consecutiveVisualIssues(revised,budget.gap)]).length + longProseParagraphIssues(revised).length;
+    const revisedProblems = Number(cleanDeliveryText(revised)!==revised.trim()) + revisedContext.length + missingRequiredHeadings(chapter, cleanDeliveryText(revised)).length + unique([...artifactDetailIssues(revised, chapterArtifacts), ...revisedLedger.map(item => item.message)]).length + unique([...internalDuplicateIssues(revised), ...crossChapterDuplicateIssues(chapter.id, revised), ...consecutiveVisualIssues(revised,budget.gap)]).length + longProseParagraphIssues(revised).length;
     const originalProblems = missingHeadings.length + detailIssues.length + duplicateIssues.length + paragraphIssues.length;
     const remaining=missingPlannedItems([{id:chapter.id,content:revised}],chapterArtifacts);
     const dropped=remaining.some(key=>!gaps.includes(key));
-    const regressed=revisedContext.some(issue=>!contextIssues.includes(issue)) || missingRequiredHeadings(chapter,revised).some(h=>!missingHeadings.includes(h));
+    const regressed=(cleanDeliveryText(revised)!==revised.trim() && cleanDeliveryText(bestContent)===bestContent.trim()) || revisedContext.some(issue=>!contextIssues.includes(issue)) || missingRequiredHeadings(chapter,cleanDeliveryText(revised)).some(h=>!missingHeadings.includes(h));
     const newChars=countBodyChars(revised);
     const shorter=oversize && newChars<originalChars && newChars>=Math.floor(budget.target*.90) &&
       revisedProblems<=originalProblems-gaps.length && !hasChapterRole(chapter,'introduction');
@@ -4238,6 +4248,11 @@ function renderGeneration() {
     return `<div class="chapter-row ${valid ? 'is-complete' : ''} ${active ? 'is-active' : ''}"><span class="chapter-number">${escapeHtml(chapter.id)}</span><div class="chapter-main"><strong>第${escapeHtml(chapter.id)}章 ${escapeHtml(chapter.title)}</strong><small>${escapeHtml(detail)}</small></div><span class="chapter-state">${active ? '处理中' : valid ? '已完成' : '未完成'}</span></div>`;
   }).join('');
   $('chapter-list').innerHTML = outlineRows || '<div class="chapter-empty"><strong>论文结构将在生成时建立</strong><span>根据课题组织六章内容，硬件和软件分章撰写。</span></div>';
+  const report=$('delivery-report');
+  if(report?.dataset?.projectId && (report.dataset.projectId!==project.id || report.dataset.startedAt!==String(generation.startedAt))){
+    showDeliveryReport(report);
+    delete report.dataset.projectId;
+  }
   const visualCheck=$('draft-visual-check');
   if(visualCheck) {
     const ready=Object.values(project.paper.chapters||{}).filter(c=>c.content&&c.status==='complete'&&c.inputRevision===project.factRevision);
@@ -4436,7 +4451,7 @@ async function expandBodyIfNeeded(signal) {
 function abstractPolicyIssues(abstractCn = '', abstractEn = '') {
   const combined = `${abstractCn}\n${abstractEn}`;
   const issues = [];
-  const models = unique((project.paper.factSheet.devices || []).map(device => device.model).filter(model => String(model).length >= 3));
+  const models = unique((project.paper.factSheet?.devices || []).map(device => device.model).filter(model => String(model).length >= 3));
   const escapedModels = models.map(model => String(model).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if ((escapedModels.length && new RegExp(escapedModels.join('|'), 'i').test(combined)) || /\b(?:STM32[A-Z0-9-]*|STC\d+[A-Z0-9-]*|AT89[A-Z0-9-]*|DHT\d+|DS18B20|ESP[-_]?0?1S?|ESP8266|HC[-_]?SR\d+|MQ[-_]?\d+|SG90)\b/i.test(combined)) issues.push('摘要出现具体器件或芯片型号');
   if (/\bP[A-H]\d{1,2}\b|\bGPIO[A-Z0-9_]*\b|\b(?:TIM|USART|I2C|SPI)\d+_[A-Z]+\b/i.test(combined)) issues.push('摘要出现具体引脚、外设实例或寄存器式信息');
@@ -4446,12 +4461,22 @@ function abstractPolicyIssues(abstractCn = '', abstractEn = '') {
 
 function frontMatterPolicyIssues(result = {}) {
   const issues = abstractPolicyIssues(result.abstractCn, result.abstractEn);
+  // 仅匹配整段占位内容。标题后有正文、致谢较短或项目缺少试验资料都不应误判。
+  const isPlaceholder = (value, keyword = false) => {
+    if (typeof value !== 'string') return true;
+    const token = value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const content = keyword ? token : token.replace(/^(?:(?:english)?(?:paper|thesis)?title|(?:english)?abstract|acknowledg(?:e)?ments?|英文(?:题目|标题|摘要)|致谢)/, '');
+    if (!content || /^(?:todo|tbd|tba|none|null|undefined|placeholder|objectobject|xxx+|无|暂无|略|占位符?|待(?:填写?|补充|完善|生成|撰写|定)|未(?:填写?|生成|提供))$/.test(content)) return true;
+    if (keyword) return /^(?:keywords?|关键词|关键字)[0-9一二三四五]*$/.test(content) || /^\s*n\/a\s*$/i.test(value);
+    return /^(?:na|here|text|content|内容|正文)$/.test(content);
+  };
   if(!Prompts.hasTestRecords(project.paper.materials?.testInfo) && Prompts.unsupportedTestClaim([result.abstractCn,result.abstractEn].join('\n')))issues.push('摘要缺少实测记录支持，改述功能设计、验证方法与判据');
   if (!Prompts.hasTestRecords(project.paper.materials?.testInfo) && /未形成实测结论|资料未提供|未提供(?:测试记录|实测数据|原理图|源程序)|no measured conclusions? (?:are|were) formed/i.test([result.abstractCn,result.abstractEn].join('\n'))) {
     issues.push('请用可验证的设计范围和判据概括结论，避免描述资料收集过程。保留实际限制，不得声称已实测。');
   }
   const abstractCn = String(result.abstractCn || '').trim();
-  if (!/[a-z]{3}/i.test(String(result.abstractEn || ''))) issues.push('请补齐与中文摘要对应的英文摘要');
+  const abstractEn = String(result.abstractEn || '').replace(/^\W*(?:english\s*)?abstract\b/i, '');
+  if (isPlaceholder(result.abstractEn) || !/[a-z]{3}/i.test(abstractEn)) issues.push('请补齐与中文摘要对应的英文摘要');
   const abstractLength = abstractCn.replace(/\s+/g, '').length;
   const abstractParagraphs = abstractCn.split(/\n\s*\n/).map(item => item.trim()).filter(Boolean);
   if (abstractLength < 300 || abstractLength > 500) issues.push(`中文摘要应控制在300至500字，当前约${abstractLength}字`);
@@ -4459,9 +4484,15 @@ function frontMatterPolicyIssues(result = {}) {
   const titleEn = String(result.titleEn || '').trim();
   const keywordsCn = String(result.keywords || '').split(/[；;]/).map(item => item.trim()).filter(Boolean);
   const keywordsEn = String(result.keywordsEn || '').split(/[;；]/).map(item => item.trim()).filter(Boolean);
-  if (!/[A-Za-z]{3}/.test(titleEn) || /[\u3400-\u9fff]/.test(titleEn)) issues.push('英文论文题目缺失或含有中文');
+  if (isPlaceholder(result.titleEn) || !/[A-Za-z]{3}/.test(titleEn) || /[\u3400-\u9fff]/.test(titleEn)) issues.push('英文论文题目缺失、仅有占位文字或含有中文，请根据中文题目补齐');
   if (keywordsCn.length < 3 || keywordsCn.length > 5 || keywordsEn.length !== keywordsCn.length) issues.push('中英文关键词必须各3至5个且数量、顺序对应');
+  else if ([...keywordsCn, ...keywordsEn].some(item => isPlaceholder(item, true))) issues.push('中英文关键词包含占位文字，请替换为与课题对应的关键词');
+  if (isPlaceholder(result.acknowledgment)) issues.push('请补齐致谢正文，结合本课题的具体设计过程表达感谢');
   return unique(issues);
+}
+
+function formatEnglishKeywords(value) {
+  return globalThis.PaperDocx?.normalizeEnglishKeywords?.(value) ?? String(value || '').trim();
 }
 
 async function generateExtras(signal) {
@@ -4480,7 +4511,7 @@ async function generateExtras(signal) {
     try {
       const repairedRaw = await callAi([
         { role: 'system', content: Prompts.abstractRepairGuide+'你是本科论文摘要编辑。请保持英文题目、中英文摘要、中英文关键词和致谢字段完整，只修复列出的问题。英文题目准确对应中文题目。中文摘要严格控制在300至500字并分为2至3个自然段，只概述研究目的、总体方法、主要功能、验证方式和结论，不展开器件选型、接线、程序步骤或调试过程；英文摘要语义一致。禁止具体器件型号、芯片料号、引脚、寄存器、函数名、阈值和任何带单位的具体测试数据；使用“微控制器、传感器、显示模块、无线通信模块”等类别名称。中英文关键词各3至5个且含义、顺序对应。不要引用文献、图表或章节。致谢不出现人名、学校名、单位名和模板化开头。只返回与原结构一致的JSON。' },
-        { role: 'user', content: JSON.stringify({ problems: policyIssues, testInfo: project.paper.materials?.testInfo || '无测试记录，仅说明方法与预期响应，不增加实测结果', existing: result }, null, 2) },
+        { role: 'user', content: JSON.stringify({ title: project.title, problems: policyIssues, testInfo: project.paper.materials?.testInfo || '无测试记录，仅说明方法与预期响应，不增加实测结果', existing: result }, null, 2) },
       ], { reasoning: false, maxTokens: 5500, jsonMode: true, signal, requestLabel: '摘要质量补强' });
       const candidate = await parseAiJson(repairedRaw, { signal, requestLabel: '摘要质量补强', maxTokens: 5500 });
       const nextIssues = frontMatterPolicyIssues(candidate);
@@ -4497,7 +4528,7 @@ async function generateExtras(signal) {
   project.paper.abstractCn = String(result.abstractCn || '').trim();
   project.paper.abstractEn = String(result.abstractEn || '').trim();
   project.paper.keywords = String(result.keywords || '').trim();
-  project.paper.keywordsEn = String(result.keywordsEn || '').trim();
+  project.paper.keywordsEn = formatEnglishKeywords(result.keywordsEn);
   project.paper.acknowledgment = String(result.acknowledgment || '').trim();
   project.paper.quality.abstractPolicyIssues = policyIssues;
   await saveGenerationCheckpoint();
@@ -4626,8 +4657,11 @@ function localQualityIssues() {
       id: 'style-' + chapter.id + '-' + index, severity: 'warning', chapterId: chapter.id,
       message, repairable: false,
     }));
-    const missingHeadings = missingRequiredHeadings(chapter, text);
-    if (missingHeadings.length) issues.push({ id: `headings-missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章缺少目录标题：${missingHeadings.join('、')}` });
+    if(cleanDeliveryText(text)!==text.trim())issues.push({id:'editor-note-'+chapter.id,severity:'blocking',chapterId:chapter.id,message:'第'+chapter.id+'章夹有编辑或补图提示，请去除提示并保留图位、数据与事实限制。'});
+    (Prompts.softwareControlIssues?.(chapter,text)||[]).forEach((message,index)=>
+      issues.push({id:'software-control-'+chapter.id+'-'+index,severity:'blocking',chapterId:chapter.id,message}));
+    const missingHeadings = missingRequiredHeadings(outline.find(c=>String(c.id)===String(chapter.id)) || chapter, cleanDeliveryText(text));
+    if (missingHeadings.length) issues.push({ id: `headings-missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章缺少目录标题或小节正文：${missingHeadings.join('、')}` });
     if(hasChapterRole(chapter,'introduction')) organizationCoverageIssues(text,outline).forEach((message,index)=>issues.push({id:`organization-missing-${index}`,severity:'blocking',chapterId:chapter.id,message}));
     if (/\S[ \t]*【非正文/.test(text) || /【非正文(?:·[^】]*)?】[ \t]*\S/.test(text)) issues.push({ id: `artifact-line-${chapter.id}`, severity: 'warning', chapterId: chapter.id, message: `第${chapter.id}章存在未单独成行的图表提示` });
     tableRowGroups(text).forEach((table, index) => {
@@ -4686,7 +4720,7 @@ function localQualityIssues() {
   const introText = String(chapters[intro?.id]?.content || '');
   const expectedRefs = project.paper.referenceRecords?.length || 0;
   const citations = [...introText.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1]));
-  const nonIntroCitation = outline.filter(item => item.id !== intro?.id).some(item => /\[\d+\]/.test(chapters[item.id]?.content || ''));
+  const nonIntroCitation = outline.filter(item => item.id !== intro?.id).some(item => /(?<![A-Za-z0-9_\]])\[\d+\]/.test(chapters[item.id]?.content || ''));
   if (expectedRefs && citationOutsideReview(introText)) issues.push({id:'review-citation',severity:'blocking',chapterId:intro?.id||'1',message:'请将引用移至第一章国内外研究现状小节'});
   if (nonIntroCitation) issues.push({ id: 'citation-boundary', severity: 'blocking', chapterId: '', message: '参考文献引用出现在第一章以外的章节' });
   if (expectedRefs && citations.length !== expectedRefs) issues.push({ id: 'citation-count', severity: 'blocking', chapterId: intro?.id || '1', message: `第一章应依次引用${expectedRefs}篇文献，当前识别到${citations.length}处` });
@@ -4714,13 +4748,8 @@ function localQualityIssues() {
   const keywordsCn = String(project.paper.keywords || '').split(/[；;]/).map(item => item.trim()).filter(Boolean);
   const keywordsEn = String(project.paper.keywordsEn || '').split(/[;；]/).map(item => item.trim()).filter(Boolean);
   if (keywordsCn.length && (keywordsCn.length < 3 || keywordsCn.length > 5 || keywordsEn.length !== keywordsCn.length)) issues.push({ id: 'keywords-pairing', severity: 'blocking', chapterId: '', message: '中英文关键词应各3至5个，并保持数量和顺序对应' });
-  frontMatterPolicyIssues({
-    titleEn: project.paper.titleEn,
-    abstractCn: project.paper.abstractCn,
-    abstractEn: project.paper.abstractEn,
-    keywords: project.paper.keywords,
-    keywordsEn: project.paper.keywordsEn,
-  }).forEach((message, index) => issues.push({ id: `abstract-policy-${index}`, severity: 'blocking', chapterId: '', message }));
+  frontMatterPolicyIssues(frontMatterSnapshot()).forEach((message, index) =>
+    issues.push({ id: `abstract-policy-${index}`, severity: 'blocking', chapterId: '', message }));
   if (/时光荏苒|光阴似箭|白驹过隙|感谢[^，。]{0,8}(?:老师|同学|家人)[^，。]{0,8}[A-Za-z\u4e00-\u9fa5]{2,4}(?:老师|同学)?/.test(project.paper.acknowledgment || '')) issues.push({ id: 'acknowledgment', severity: 'warning', chapterId: '', message: '致谢存在模板化开头或疑似人名' });
   return uniqueQualityIssues(issues);
 }
@@ -4791,7 +4820,7 @@ async function repairFrontMatterIssues(problems, signal) {
   const result = await parseAiJson(raw, { signal, requestLabel: '摘要与关键词修复', maxTokens: 5200 });
   const after = {
     titleEn: String(result.titleEn || '').trim(), abstractCn: String(result.abstractCn || '').trim(), abstractEn: String(result.abstractEn || '').trim(),
-    keywords: String(result.keywords || '').trim(), keywordsEn: String(result.keywordsEn || '').trim(), acknowledgment: String(result.acknowledgment || '').trim(),
+    keywords: String(result.keywords || '').trim(), keywordsEn: formatEnglishKeywords(result.keywordsEn), acknowledgment: String(result.acknowledgment || '').trim(),
   };
   const afterIssues=frontMatterPolicyIssues(after);
   if (!Prompts.canUseFrontMatterRevision(before,after,beforeIssues,afterIssues)) return false;
@@ -4813,7 +4842,7 @@ async function repairChapterBlockingIssues(chapter, problems, signal) {
       role: 'system',
       content: `你是单片机本科论文重点问题修复编辑。只修复problems列出的重点问题，保持本章全部有效正文、目录标题顺序、确认器件、引脚和功能不变，输出修复后的完整本章正文，不输出章标题、解释或评价。
 
-${budget.instruction}必须执行：去除重复，保留真实限制、未通过项目和故障记录。无测试记录时不声称实测通过；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，按篇幅合理分段，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于${budget.gap}字的实质分析段落；artifacts中的每张图按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”；器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、最多9个节点和2个判断节点；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
+${budget.instruction}必须执行：去除重复，保留真实限制、未通过项目和故障记录。无测试记录时不声称实测通过；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，按篇幅合理分段，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于${budget.gap}字的实质分析段落；artifacts中的每张图按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、最多9个节点和2个判断节点；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
     },
     { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, responsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), problems, testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id), references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], existingChapter: before }, null, 2) },
   ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, '修复重点问题'), timeoutMs: 150000 });
@@ -5105,9 +5134,11 @@ async function exportPaper(options = {}) {
     if (!globalThis.PaperDocx?.buildPaperDocx) throw new Error('DOCX组件尚未加载，请刷新页面后重试');
     const sourceProject = project;
     const usePrevious = options.previous || !hasCurrentDraft();
-    if (!usePrevious) {
+    // Never import recommendations, reassign saved citations or mutate an old
+    // manuscript just because somebody clicked Download.
+    if (!usePrevious && !project.paper.referenceRecords?.length &&
+        project.paper.materials.useReferencesInPaper !== false && project.paper.materials.referencesText?.trim()) {
       prepareReferenceRecords();
-      synchronizeReferenceOrder();
     }
     // Freeze title, content and figures together before loading any images.
     const draft = usePrevious ? project.paper.previousDraft : Store.draftSnapshot(project, {omitStale:Boolean(project.paper.previousDraft)});
@@ -5121,30 +5152,49 @@ async function exportPaper(options = {}) {
     const photos = placedPhotos(current, artifacts);
     const chapters = current.map(chapter => {
       const chapterPlan = artifacts.filter(a => String(a.chapterId) === String(chapter.id));
-      const content = chapter.content ? synchronizeArtifactPresentation(chapter.content, chapterPlan, photos.filter(a => String(a.chapterId) !== String(chapter.id))) : '【当前稿说明：本章尚未生成】';
+      const content = chapter.content ? synchronizeArtifactPresentation(chapter.content, chapterPlan, photos.filter(a => String(a.chapterId) !== String(chapter.id))) : '';
       return { id: chapter.id, title: chapter.title, content };
     });
     const exportGaps = missingPlannedItems(chapters, artifacts);
-    const complete = completed === paper.outline.length && completed>0 && paper.generation?.status==='completed' && !paper.quality?.issues?.some(i=>i.severity==='blocking') && !paper.outline.some(c=>paper.chapters[c.id]?.status==='stale') && !exportGaps.length;
+    const checks = exportGaps.map(gap=>gap+' 未完整生成');
+    const figures=[];
+    const front={};
+    for(const [key,label] of Object.entries({titleEn:'英文题目',abstractCn:'中文摘要',abstractEn:'英文摘要',keywords:'中文关键词',keywordsEn:'英文关键词',acknowledgment:'致谢'})){
+      front[key]=cleanDeliveryText(paper[key]);
+      if(!front[key])checks.push(label+'缺失');
+      else if(front[key]!==String(paper[key]).replace(/\r\n?/g,'\n').trim())checks.push(label+'已清理编辑内容，请核对');
+    }
+    for(const chapter of chapters){
+      const clean=cleanDeliveryText(chapter.content);
+      if(!clean)checks.push('第'+chapter.id+'章没有可导出的正文');
+      else {
+        if(clean!==chapter.content)checks.push('第'+chapter.id+'章已清理编辑内容，请核对');
+        const gaps=missingRequiredHeadings(paper.outline.find(c=>c.id===chapter.id),clean);
+        if(gaps.length)checks.push('缺少标题或正文 · '+gaps.join('、'));
+      }
+      chapter.content=clean;
+    }
+    const includeReferences=usePrevious ? paper.materials?.useReferencesInPaper!==false : project.paper.materials.useReferencesInPaper!==false;
+    const references=orderExportReferences(chapters, paper.referenceRecords, checks, includeReferences);
+    const visualIssues=validateArtifactLedger({chapters,artifacts,outline:paper.outline});
+    for(const entry of visualIssues.filter(i=>/^artifact-reference-(vague|unknown|unnumbered)/.test(i.id)))checks.push(entry.message);
+    const complete = !checks.length && !visualIssues.length && completed === paper.outline.length && completed>0 && paper.generation?.status==='completed' && !paper.quality?.issues?.some(i=>i.severity==='blocking') && !paper.outline.some(c=>paper.chapters[c.id]?.status==='stale') && !exportGaps.length;
     const layout = resolvePaperLayout(options.previous ? paper.layout : project.paper.layout);
     const images = await paperImages({...draft, paper:{...paper, artifacts}});
     if (project !== sourceProject) return false;
     const blob = await globalThis.PaperDocx.buildPaperDocx({
-      images, wps: true, layout, artifacts,
-      title,
-      titleEn: paper.titleEn,
-      abstractCn: paper.abstractCn,
-      abstractEn: paper.abstractEn,
-      keywords: paper.keywords,
-      keywordsEn: paper.keywordsEn,
-      acknowledgment: paper.acknowledgment,
-      chapters,
-      references: paper.referenceRecords,
+      images, wps: true, layout, artifacts, onFigureTask: task=>figures.push(task),
+      title, ...front,
+      chapters, references,
     });
     if (project !== sourceProject) return false;
-    const suffix = usePrevious ? '论文上一稿' : complete ? '论文审阅稿' : `论文当前稿_已完成${completed}章`;
+    const report=$('delivery-report');
+    showDeliveryReport(report,{figures, checks, previous:usePrevious});
+    report.dataset.projectId=project.id;
+    report.dataset.startedAt=String(project.paper.generation.startedAt);
+    const suffix = usePrevious ? '论文上一稿' : figures.length ? '论文当前稿_需补'+figures.length+'张图' : complete ? '论文审阅稿' : `论文当前稿_已完成${completed}章`;
     downloadBlob(blob, `${safeFilename(title)}_${suffix}.docx`);
-    if (exportGaps.length) toast(`已保留当前稿，仍缺${exportGaps.length}项图表，如${exportGaps.slice(0,2).join('、')}`, 'info');
+    if (figures.length || checks.length) toast('已下载，'+[figures.length && figures.length+' 张图需补入',checks.length && checks.length+' 项需核对'].filter(Boolean).join('，')+'。请查看“生成下载”中的清单。', 'info');
     else if (!options.automatic) toast(usePrevious ? '已下载上一稿，保留了当时的题目和正文' : 'DOCX已下载，可在WPS中继续编辑', 'success');
     return true;
   } catch (error) {

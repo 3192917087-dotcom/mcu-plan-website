@@ -92,7 +92,7 @@ export function buildKimiPatchMessages({ chapter, content, problems, facts, arti
   return [
     { role: 'system', content: `你是单片机论文章节的局部修复编辑。只返回JSON补丁，不输出整章。patches中的find必须是existingChapter中逐字一致且只出现一次的连续原文，replace是修复后的完整对应片段。插入内容时选择附近唯一的一段原文作为find，在replace中保留它并追加内容；禁止使用空find、位置编号、占位符、省略号或互相重叠的find。一次修复相关问题，已正确的段落不要改写。无可安全修复项则返回空patches并说明依据。
 遵守requiredSections的标题与顺序、确认器件/引脚/功能和references，禁止扩展系统范围或编造实测。正文自然分段，每段围绕一个论点，过长则拆段。按章节职责去重而不删掉独有分析。
-图、表、公式严格采用artifacts的编号和名称，对应正文分别恰好引用一次“如图x-x所示”“如表x-x所示”“如式（x-x）所示”。引用融入正文，不独立成段；相邻图表之间有实质正文。器件/电路/功能图的占位独占一行：【非正文·插图位置：图x-x 图名】\n【非正文结束】，然后是独立题注。框架/结构/流程图用简洁Mermaid；流程图flowchart TD且有开始/结束；时序图flowchart LR横向；总体方案章节总体框架与软件设计章节软件层次图要区分，硬件设计章节不画重复总体图。引脚表按器件拆分，无信号方向列；所有表不超过5列10行。公式仅软件设计章节，给出变量、单位和用途。
+图、表、公式严格采用artifacts的编号和名称，对应正文分别恰好引用一次“如图x-x所示”“如表x-x所示”“如式（x-x）所示”。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。引用融入正文，不独立成段；相邻图表之间有实质正文。器件/电路/功能图的占位独占一行：【非正文·插图位置：图x-x 图名】\n【非正文结束】，然后是独立题注。框架/结构/流程图用简洁Mermaid；流程图flowchart TD且有开始/结束；时序图flowchart LR横向；总体方案章节总体框架与软件设计章节软件层次图要区分，硬件设计章节不画重复总体图。引脚表按器件拆分，无信号方向列；所有表不超过5列10行。公式仅软件设计章节，给出变量、单位和用途。
 默认硬件和既有图表规则保持不变；不为已修复的问题再次制造修改，不更改图表/文献编号。` },
     { role: 'user', content: JSON.stringify({ chapter, requiredSections: chapter.sections, problems, confirmedFacts: facts, artifacts, references, completedChapterDigest: digest, existingChapter: content }) },
   ];

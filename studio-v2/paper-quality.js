@@ -12,7 +12,7 @@ function escapeRegExp(value = '') {
 }
 
 function normalizeNumber(value = '') {
-  const match = String(value).replace(/[－—.]/g, '-').match(/(\d+)\s*-\s*(\d+)/);
+  const match = String(value).replace(/[－—–.．]/g, '-').match(/(\d+)\s*-\s*(\d+)/);
   return match ? `${Number(match[1])}-${Number(match[2])}` : '';
 }
 
@@ -46,8 +46,8 @@ function captionLines(text = '', prefix = '图') {
   let offset = 0;
   String(text).split('\n').forEach(line => {
     const clean = line.trim();
-    const match = clean.match(new RegExp(`^${prefix}\\s*(\\d+)\\s*[-－—.]\\s*(\\d+)\\s+(.+)$`));
-    if (match) records.push({ number: `${Number(match[1])}-${Number(match[2])}`, title: match[3].trim(), text: clean, start: offset, end: offset + line.length });
+    const match = clean.match(new RegExp(`^${prefix}\\s*(\\d+)\\s*[-－—–.．]\\s*(\\d+)\\s+(.+)$`));
+    if (match && !/[。！？；]$/.test(clean) && !/^(?:中[的，]|所示|表明|显示了|可见)/.test(match[3])) records.push({ number: `${Number(match[1])}-${Number(match[2])}`, title: match[3].trim(), text: clean, start: offset, end: offset + line.length });
     offset += line.length + 1;
   });
   return records;
@@ -58,7 +58,7 @@ function formulaLines(text = '') {
   let offset = 0;
   String(text).split('\n').forEach(line => {
     const clean = line.trim();
-    const match = clean.match(/[（(]\s*(\d+)\s*[-－—.]\s*(\d+)\s*[）)]\s*$/);
+    const match = clean.match(/[（(]\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*[）)]\s*$/);
     if (match && /[=＝]/.test(clean)) records.push({ number: `${Number(match[1])}-${Number(match[2])}`, text: clean, start: offset, end: offset + line.length });
     offset += line.length + 1;
   });
@@ -92,15 +92,15 @@ export function stripArtifactBlocksForProse(value = '') {
   const mask = matched => String(matched).replace(/[^\n]/g, ' ');
   return String(value)
     .replace(/【非正文(?:·[^】]*)?】[\s\S]*?【非正文结束】/g, mask)
-    .replace(/```mermaid[\s\S]*?```/gi, mask)
-    .replace(/^\s*(?:图|表)\s*\d+\s*[-－—.]\s*\d+\s+[^\n]+$/gm, mask)
+    .replace(/(?:\x60{3}|~~~)[\s\S]*?(?:\x60{3}|~~~)/g, mask)
+    .replace(/^[ \t　]*[图表][ \t　]*\d+[ \t　]*[-－—–.．][ \t　]*\d+[ \t　]+[^\n]+$/gm, line=>captionLines(line,line.trim()[0]).length ? mask(line) : line)
     .replace(/^\s*\|.*\|\s*$/gm, mask)
-    .replace(/^.*[=＝].*[（(]\s*\d+\s*[-－—.]\s*\d+\s*[）)]\s*$/gm, mask);
+    .replace(/^.*[=＝].*[（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)]\s*$/gm, mask);
 }
 
 function referencePattern(kind) {
-  if (kind === 'formula') return /如\s*式\s*[（(]\s*(\d+)\s*[-－—.]\s*(\d+)\s*[）)]\s*所示/g;
-  return new RegExp(`如\\s*${kind === 'figure' ? '图' : '表'}\\s*(\\d+)\\s*[-－—.]\\s*(\\d+)\\s*所示`, 'g');
+  if (kind === 'formula') return /如\s*式\s*[（(]\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*[）)]\s*所示/g;
+  return new RegExp(`如\\s*${kind === 'figure' ? '图' : '表'}\\s*(\\d+)\\s*[-－—–.．]\\s*(\\d+)\\s*所示`, 'g');
 }
 
 function kindLabel(kind) {
@@ -113,7 +113,7 @@ function expectedReference(kind, number) {
 
 function numberPattern(number = '') {
   const [major = '', minor = ''] = normalizeNumber(number).split('-');
-  return `${escapeRegExp(major)}\\s*[-－—.]\\s*${escapeRegExp(minor)}`;
+  return `${escapeRegExp(major)}\\s*[-－—–.．]\\s*${escapeRegExp(minor)}`;
 }
 
 function rawReferencePattern(kind, number) {
@@ -255,20 +255,20 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
     }
     const wrongChapter = refs.find(record => record.chapterId !== artifact.chapterId);
     if (wrongChapter) issues.push(issue(`artifact-reference-chapter-${key}`, wrongChapter.chapterId, `${label}应在第${artifact.chapterId}章引用，当前出现在第${wrongChapter.chapterId}章`));
-    const rawRefs = chapterEntries(chapters).flatMap(([chapterId, chapter]) => {
+    const rawRefs = artifact.kind !== 'formula' ? [] : chapterEntries(chapters).flatMap(([chapterId, chapter]) => {
       const prose = stripArtifactBlocksForProse(String(chapter?.content || ''));
       return [...prose.matchAll(rawReferencePattern(artifact.kind, artifact.number))]
         .map(match => ({ chapterId, index: match.index, text: match[0] }));
     });
-    if (rawRefs.length !== 1) {
+    if (artifact.kind === 'formula' && rawRefs.length !== 1) {
       issues.push(issue(`artifact-raw-reference-count-${key}`, artifact.chapterId, rawRefs.length
-        ? `${label}在正文中共被提及${rawRefs.length}次；每项图、表或公式只能用规范句引用一次，其他位置改用“该图”“该表”或“该式”`
+        ? `${label}在正文中共被提及${rawRefs.length}次；公式只能用规范句引用一次，其他位置可用“该式”`
         : `${label}没有在正文中被引用`));
     }
 
     if (artifact.kind === 'figure') {
       const blocks = (visualBlocks.get(artifact.chapterId) || []).filter(record => {
-        const match = record.label.match(/^图\s*(\d+)\s*[-－—.]\s*(\d+)\s+(.+)$/);
+        const match = record.label.match(/^图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s+(.+)$/);
         return match ? `${Number(match[1])}-${Number(match[2])}` === artifact.number : record.label === artifact.title;
       });
       const captions = (figureCaptions.get(artifact.chapterId) || []).filter(record => record.number === artifact.number && record.title === artifact.title);
@@ -304,6 +304,20 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
 
   chapterEntries(chapters).forEach(([chapterId, chapter]) => {
     const prose = stripArtifactBlocksForProse(String(chapter?.content || ''));
+    for(const m of prose.matchAll(vagueVisual)){
+      const sample=prose.slice(Math.max(0,m.index-10),m.index+14).trim();
+      issues.push(issue('artifact-reference-vague-'+chapterId+'-'+m.index,chapterId,
+        '第'+chapterId+'章“'+sample+'”未指明图表编号，请按本节实际图表补全编号。没有对应图表时直接说明对象和事实。'));
+    }
+    for(const m of prose.matchAll(numberedVisual)){
+      const kind=m[1]==='图'?'figure':'table', number=Number(m[2])+'-'+Number(m[3]);
+      const key=kind+':'+number;
+      if(expected.has(key)||references.has(key))continue;
+      // A single-chapter repair does not have access to other chapters' plans.
+      if(String(Number(m[2]))!==chapterId && chapterEntries(chapters).length===1)continue;
+      issues.push(issue('artifact-reference-unknown-'+kind+'-'+number+'-'+chapterId,chapterId,
+        '正文引用了未建立计划的'+m[1]+number));
+    }
     const unnumbered = [
       ...[...prose.matchAll(/如\s*图\s*所示/g)].map(match => ({ kind: 'figure', index: match.index })),
       ...[...prose.matchAll(/如\s*表\s*所示/g)].map(match => ({ kind: 'table', index: match.index })),
@@ -315,7 +329,7 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
     const unnumberedFormulaLines = prose.split('\n').map(line => line.trim()).filter(line =>
       line.length > 3 && line.length < 220 && /[A-Za-z][A-Za-z0-9_{}]*\s*[=＝]/.test(line) && /[+\-*/×÷%]/.test(line)
       && !/^(?:式中|其中|这里|上述式中|在式中)[，,:：\s]/.test(line)
-      && !/[（(]\s*\d+\s*[-－—.]\s*\d+\s*[）)]\s*$/.test(line));
+      && !/[（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)]\s*$/.test(line));
     unnumberedFormulaLines.forEach((line, index) => {
       issues.push(issue(`artifact-formula-unnumbered-${chapterId}-${index}`, chapterId, `第${chapterId}章存在未编号公式“${line.slice(0, 48)}”，公式必须纳入软件或控制逻辑计划并使用固定编号`));
     });
@@ -324,7 +338,7 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
     }
 
     (visualBlocks.get(chapterId) || []).forEach((record, index) => {
-      const match = record.label.match(/^图\s*(\d+)\s*[-－—.]\s*(\d+)\s+(.+)$/);
+      const match = record.label.match(/^图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s+(.+)$/);
       if (!match) return;
       const number = `${Number(match[1])}-${Number(match[2])}`;
       const planned = expected.get(`figure:${number}`);
@@ -356,28 +370,91 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
   });
 }
 
+// Index only body text. Preserve offsets so that diagram code, table cells,
+// headings and caption titles never become inputs to the prose rewrites.
+const numberedVisual = /([图表])[ \t　]*(\d+)[ \t　]*[-－—–.．][ \t　]*(\d+)/g;
+const vagueVisual = /(?:该|此|本|上|下|上述|下述|上面[的]?|下面[的]?|前述)(?:图示|图(?![像形标纸案片谱层库文]|表(?!明|示))|表格|表(?![达面明示征述头盘单带计]))(?![ \t　]*\d)|(?<![\p{L}\d])(?:图|表)(?=中|内|所示)|(?<=[如见由从在按据])(?:图|表)(?=中|内|所示|可知|可见)/gu;
+
+function replaceProse(source, pattern, replacement) {
+  const prose = stripArtifactBlocksForProse(source);
+  let result = '', cursor = 0;
+  for (const match of prose.matchAll(pattern)) {
+    const value = replacement(match, prose);
+    if (value === undefined) continue;
+    result += source.slice(cursor, match.index) + value;
+    cursor = match.index + match[0].length;
+  }
+  return result + source.slice(cursor);
+}
+
+function resolveVisualReferences(text, artifacts) {
+  const prose = stripArtifactBlocksForProse(text);
+  if (!prose.match(vagueVisual)) return text;
+  const headings = [...prose.matchAll(/^(?:#{1,6}[ \t]*)?(\d+(?:[.．]\d+){1,3})[ \t　]+\S/gm)];
+  const sections = [{index:0}, ...headings].map((h,i)=>({
+    start:h.index, end:headings[i]?.index ?? text.length, id:h[1]?.replaceAll('．','.'),
+  }));
+  const known = new Set(artifacts.map(a=>kindLabel(artifactKind(a))+artifactNumber(a)));
+  const anchors = [...prose.matchAll(numberedVisual)].map(m=>({
+    start:m.index, label:m[1], number:Number(m[2])+'-'+Number(m[3]),
+  }));
+  const visible = text.replace(/【非正文(?:·[^】]*)?】[\s\S]*?【非正文结束】|\x60{3}[\s\S]*?\x60{3}/g, m=>m.replace(/[^\n]/g,' '));
+  for (const label of ['图','表']) {
+    for(const cap of captionLines(visible,label)) anchors.push({...cap,label,caption:true});
+  }
+  anchors.sort((a,b)=>a.start-b.start);
+  return replaceProse(text,vagueVisual, match=>{
+    const term=match[0], pos=match.index, label=term.includes('图')?'图':'表';
+    const section=sections.find(s=>s.start<=pos && pos<s.end);
+    const nearby=anchors.filter(a=>a.label===label && a.start>=section.start && a.start<section.end);
+    const previous=nearby.filter(a=>a.start<pos), following=nearby.filter(a=>a.start>pos);
+    const forward=term.startsWith('下') || (term===label && /^所示/.test(prose.slice(pos+term.length)));
+    const backward=/^(上|前述)/.test(term);
+    let target;
+    if (forward) target=following.find(a=>a.caption) || following[0];
+    else if (backward) target=previous.filter(a=>a.caption).at(-1) || previous.at(-1);
+    else {
+      target=previous.at(-1);
+      const before=previous.at(-2);
+      if (target && before && !target.caption && !before.caption && before.number!==target.number &&
+          !/[。！？；\n]/.test(prose.slice(before.start,target.start))) return;
+      if (!target && new Set(following.map(a=>a.number)).size===1) target=following[0];
+    }
+    if (!target && !nearby.length && !forward && !backward) {
+      const choices=artifacts.filter(a=>kindLabel(artifactKind(a))===label &&
+        (!headings.length || (section.id && String(a.sectionId)===section.id)));
+      if(choices.length===1) target={number:artifactNumber(choices[0])};
+    }
+    if (!target?.number || (known.size && !known.has(label+target.number))) return;
+    return label+target.number;
+  });
+}
+
 function normalizeReferenceVariants(text, kind, number) {
   const escaped = numberPattern(number);
   const label = kindLabel(kind);
   const exact = expectedReference(kind, number);
   const variant = kind === 'formula'
-    ? new RegExp(`(?:如+|见|由|结合|根据)?[ \\t]*(?:公式|式)\\s*[（(]\\s*${escaped}\\s*[）)]\\s*(?:中\\s*)?所示`, 'g')
-    : new RegExp(`(?:如+|见|由|结合|根据)?[ \\t]*${label}\\s*${escaped}\\s*(?:中\\s*)?所示`, 'g');
+    ? new RegExp('(?:如+|见|由|结合|根据)?[ \\t]*(?:公式|式)\\s*[（(]\\s*'+escaped+'\\s*[）)]\\s*(?:中\\s*)?所示', 'g')
+    : new RegExp('(?:(?:如+|见|由|结合|根据)[ \\t]*)?'+label+'[ \\t]*'+escaped+'[ \\t]*(?:中[ \\t]*)?所示', 'g');
   let seen = false;
-  return String(text).replace(variant, () => {
+  return replaceProse(text, variant, match=>{
     if (!seen) {
       seen = true;
       return exact;
     }
-    return kind === 'figure' ? '该图' : kind === 'table' ? '该表' : '该式';
+    if(kind==='formula')return '该式';
+    const after=text.slice(match.index+match[0].length);
+    if (/^的/.test(after)) return label+number+'所示';
+    if (/^[，,]/.test(after)) return '由'+label+number+'可知';
+    return '见'+label+number;
   });
 }
-
 // Keep the first image marker and its caption. Never match the prose between two blocks.
 export function dedupeImageMarkers(value,artifacts=[]) {
   const seen=new Set(), seenTitles=new Set();
   const uniqueTitles=new Set(artifacts.filter(a=>a.figureNumber && artifacts.filter(b=>b.figureNumber && b.title===a.title).length===1).map(a=>String(a.title||"").trim()));
-  return String(value).replace(/【非正文·插图位置[：:]\s*图\s*(\d+)\s*[-－—.]\s*(\d+)\s*([^】\n]*)】(?:\s*【非正文结束】)?(?:[ \t]*\n\s*图\s*\1\s*[-－—.]\s*\2\s+([^\n]+))?/g,
+  return String(value).replace(/【非正文·插图位置[：:]\s*图\s*(\d+)\s*[-－—–.．]\s*(\d+)\s*([^】\n]*)】(?:\s*【非正文结束】)?(?:[ \t]*\n\s*图\s*\1\s*[-－—–.．]\s*\2\s+([^\n]+))?/g,
     (block,chapter,index,title,caption)=>{
       const key=chapter+'-'+index;
       const planned=uniqueTitles.has(title.trim());
@@ -400,6 +477,36 @@ function alignFormulaDefinition(text, number) {
   return text.replace(pattern,'$1\n\n$3\n\n$2\n\n');
 }
 
+// Some models close the main loop directly and omit the end-of-cycle
+// marker. Split only a unique, unconditional return to the first task.
+// Never invent an exit condition or change a decision branch.
+function closeMainCycle(block,artifact) {
+  if(artifact.type!=='flowchart' || !/主程序|主循环|持续轮询|连续采样/.test(artifact.title))return block;
+  return block.replace(/(\x60{3}mermaid\s*\n)([\s\S]*?)(\n\s*\x60{3})/i,(whole,open,code,close)=>{
+    if(!/^flowchart\s+TD\s*$/im.test(code) || !code.includes('([开始])'))return whole;
+    const defs=[...code.matchAll(/\b([A-Za-z]\w*)\s*([\[({])([^\n\]})]+)/g)];
+    const task=defs.find(m=>!/(?:开始|初始化|配置|上电|结束)/.test(m[3]));
+    if(!task || task[2]!=='[')return whole;
+    const lines=code.split('\n');
+    const ret=new RegExp('^\\s*([A-Za-z]\\w*)\\s*-->\\s*'+task[1]+'\\s*;?\\s*$');
+    const returns=lines.map((line,i)=>({m:line.match(ret),i})).filter(({m})=>m && defs.some(d=>d[1]===m[1] && d[2]==='[' && d.index>task.index));
+    if(returns.length!==1)return whole;
+    const {m,i}=returns[0];
+    let id='CycleEnd';
+    if(code.includes('结束')){
+      // Reject a spurious, second unconditional arrow from the first
+      // operation to an otherwise unconnected end marker.
+      const tail=lines.findIndex(line=>new RegExp('^\\s*'+task[1]+'\\s*-->\\s*([A-Za-z]\\w*)\\(\\[结束\\]\\)\\s*$').test(line));
+      if(tail<0 || !lines.some(line=>new RegExp('^\\s*'+task[1]+'\\s*-->\\s*\\w+\\s*\\{').test(line)))return whole;
+      id=lines[tail].match(/-->\s*(\w+)/)[1];
+      if(code.match(new RegExp('\\b'+id+'\\b','g')).length!==1)return whole;
+      lines[tail]='';
+    }else if(/\bCycleEnd\b/.test(code))return whole;
+    lines[i]=m[1]+' --> '+id+'([结束])\n'+id+' --> '+task[1];
+    return open+lines.join('\n').trimEnd()+close;
+  });
+}
+
 export function synchronizeArtifactPresentation(content = '', artifacts = [], otherPhotos = []) {
   let text = reconcileImageMarkers(String(content || '').replace(/\r\n?/g, '\n'), artifacts, otherPhotos);
   (artifacts || []).forEach(artifact => {
@@ -407,11 +514,10 @@ export function synchronizeArtifactPresentation(content = '', artifacts = [], ot
     const number = artifactNumber(artifact, kind);
     const title = String(artifact.title || '').trim();
     if (!kind || !number || !title) return;
-    text = normalizeReferenceVariants(text, kind, number);
     if (kind === 'formula') text=alignFormulaDefinition(text, number);
     if (kind === 'figure') {
       const titlePattern = escapeRegExp(title);
-      const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*(?:图\\s*\\d+\\s*[-－—.]\\s*\\d+\\s*)?${titlePattern}\\s*】`);
+      const headerPattern = new RegExp(`【非正文·(插图位置|Mermaid(?:图|流程图)?)[：:]\\s*(?:图\\s*\\d+\\s*[-－—–.．]\\s*\\d+\\s*)?${titlePattern}\\s*】`);
       const sameTitle = artifacts.filter(a=>a.title===title && a.figureNumber).length>1;
       const numbered = new RegExp('【非正文·(?:插图位置|Mermaid(?:图|流程图)?)[：:]\\s*图\\s*'+escapeRegExp(number)+'\\s+'+titlePattern+'\\s*】');
       const header = text.match(numbered)?.[0] || (!sameTitle && text.match(headerPattern)?.[0]);
@@ -420,22 +526,29 @@ export function synchronizeArtifactPresentation(content = '', artifacts = [], ot
       const normalizedHeader = `【非正文·${headerType}：图${number} ${title}】`;
       text = text.replace(header, normalizedHeader);
       const blockPattern = new RegExp(`${escapeRegExp(normalizedHeader)}(?:(?!【非正文)[\\s\\S])*?【非正文结束】`);
-      const block = text.match(blockPattern)?.[0];
-      if (!block) return;
+      const originalBlock = text.match(blockPattern)?.[0];
+      if (!originalBlock) return;
+      const block=closeMainCycle(originalBlock,artifact);
+      if(block!==originalBlock)text=text.replace(originalBlock,()=>block);
       const caption = `图${number} ${title}`;
       const afterIndex = text.indexOf(block) + block.length;
       const before = text.slice(0, afterIndex);
       let after = text.slice(afterIndex);
-      const leadingCaption = after.match(/^\s*图\s*\d+\s*[-－—.]\s*\d+\s+[^\n]+/);
+      const leadingCaption = after.match(/^\s*图\s*\d+\s*[-－—–.．]\s*\d+\s+[^\n]+/);
       if (leadingCaption) after = after.replace(leadingCaption[0], `\n\n${caption}`);
       else after = `\n\n${caption}${after}`;
       text = before + after;
     } else if (kind === 'table') {
-      const linePattern = new RegExp(`^\\s*表\\s*\\d+\\s*[-－—.]\\s*\\d+\\s+${escapeRegExp(title)}\\s*$`, 'm');
+      const linePattern = new RegExp(`^\\s*表\\s*\\d+\\s*[-－—–.．]\\s*\\d+\\s+${escapeRegExp(title)}\\s*$`, 'm');
       if (linePattern.test(text)) text = text.replace(linePattern, `表${number} ${title}`);
     }
   });
-  return dedupeImageMarkers(text,artifacts).replace(/\n{3,}/g, '\n\n').trim();
+  text = resolveVisualReferences(dedupeImageMarkers(text,artifacts), artifacts);
+  for(const a of artifacts) {
+    const kind=artifactKind(a), number=artifactNumber(a);
+    if(kind && number)text=normalizeReferenceVariants(text,kind,number);
+  }
+  return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export function mergeFinalQualityIssues(localIssues = [], aiIssues = []) {

@@ -63,10 +63,14 @@ require('../docx-export.js');
 const JSZip=require('../vendor/jszip.min.js');
 for (const supplied of [false,true]) {
   const images=supplied?{'2-1':{width:1,height:1,type:'png',data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64')}}:{};
-  const blob=await PaperDocx.buildPaperDocx({title:'别名去重测试',images,chapters:[{id:'2',title:'方案',content:body}]});
+  const tasks=[];
+  const blob=await PaperDocx.buildPaperDocx({title:'别名去重测试',images,onFigureTask:task=>tasks.push(task),chapters:[{id:'2',title:'方案',content:body}]});
   const xml=await (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml').async('string');
   const text=xml.replace(/<[^>]+>/g,'');
-  assert.equal((text.match(/插图位置：图2-1/g)||[]).length,supplied?0:1,text);
+  assert.doesNotMatch(xml,/插图位置|非正文|前述图示/);
+  assert.equal((text.match(/图2-1 ESP-01S器件图/g)||[]).length,1);
+  assert.deepEqual(tasks.map(t=>t.number),['2-1','2-2','2-3','2-4'].slice(supplied?1:0));
+  assert.ok(tasks.every(t=>t.prompt===''));
   assert.equal((xml.match(/<w:drawing>/g)||[]).length,supplied?1:0);
   for(const title of ['图2-2 OLED器件图','图2-3 ESP01S接口电路图','图2-4 WiFi联网功能展示图'])assert.ok(text.includes(title),title);
 }
