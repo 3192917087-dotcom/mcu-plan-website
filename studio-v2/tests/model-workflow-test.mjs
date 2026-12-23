@@ -30,9 +30,24 @@ let passed = 0;
   const sandbox = context({ project: { paper: { generation: {}, outline: [{ id: '3' }, { id: '4' }] } },
     runLocalQuality: () => ({ issues: ['3', '4'].filter(id => !repaired.includes(id)).map(chapterId => ({ severity: 'blocking', chapterId, message: '缺少图表' })) }),
     repairChapterBlockingIssues: async chapter => { repaired.push(chapter.id); return true; } });
-  vm.runInContext(extract('autoRepairImportantQuality', 'function renderQuality'), sandbox);
+  vm.runInContext(extract('needsTargetedRepair', 'function renderQuality'), sandbox);
   await vm.runInContext('autoRepairImportantQuality(null)', sandbox);
   assert.deepEqual(repaired, ['3', '4']); passed++;
+}
+
+// A non-unique edit keeps its own warning and must not block later chapters.
+{
+  const attempts = [];
+  const sandbox = context({ project:{paper:{generation:{},outline:[{id:'2'},{id:'5'}]}},
+    runLocalQuality:()=>({issues:['2','5'].map(chapterId=>({severity:'blocking',chapterId,message:'设计依据'}))}),
+    repairChapterBlockingIssues:async ch=>{
+      attempts.push(ch.id);
+      if(ch.id==='2')throw Object.assign(new Error('ambiguous'),{code:'INVALID_PATCH'});
+      return true;
+    }});
+  vm.runInContext(extract('needsTargetedRepair','function renderQuality'),sandbox);
+  assert.equal(await sandbox.autoRepairImportantQuality({aborted:false}),true);
+  assert.deepEqual(attempts,['2','5']);passed++;
 }
 
 // Raw returned prose must survive pause during the subsequent repair call.

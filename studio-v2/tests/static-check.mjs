@@ -54,7 +54,7 @@ const assertions = [
   ['原理图引脚按板卡及局部连接归属', app.includes('schematicPinLookup(materials,boards)') && app.includes('schematicPinsByBoard(mapping)') && !app.includes('allSchematicPins.has(proposed)') && app.includes('原理图识别')],
   ['旧版项目只迁移一次', storage.includes('LEGACY_MIGRATION_KEY') && storage.includes('hasMigratedLegacyProject') && app.includes('!Store.hasMigratedLegacyProject()')],
   ['删除最后项目清理旧版来源', app.includes('if (!projects.length) Store.clearLegacyProject()')],
-  ['表格超长触发自动修复', app.includes('必须按功能或模块拆分') && prompts.includes('主动按功能、模块或测试项目拆成多张表')],
+  ['表格超长触发自动修复', app.includes('rows.length>limit+2') && app.includes('table.length > limit+2') && prompts.includes('引脚、测试表最多8行数据') && prompts.includes('deviceMappings.slice(offset,offset+8)')],
   ['公式集中在第四章', prompts.includes('formula') && app.includes('公式应放在软件或控制逻辑对应章节') && !prompts.includes("makeArtifact('formula', test")],
   ['第二章按器件拆分选型表', prompts.includes('选型对比表') && prompts.includes('selectionSection') && prompts.includes('选型所在小节仅为选型清单中的关键器件分别生成专用对比表')],
   ['摘要中英文分别成段', docx.includes('function abstractParagraphs') && prompts.includes('中文摘要和英文摘要都必须分为2至3个自然段')],

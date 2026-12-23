@@ -33,6 +33,7 @@ export const AI_SCHEMAS = Object.freeze({
     functionCoverage: array(object({ functionId: text, implementation: text, softwareFocus: text, testFocus: text })),
     sourceObservations: texts, uncertainties: texts,
   }),
+  condense: object({ summaries: array(object({ id: text, condensed: text })) }),
   patch: object({ summary: text, patches: array(object({ find: text, replace: text })) }),
 });
 

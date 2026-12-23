@@ -1245,7 +1245,10 @@ export function countBodyChars(value) {
   const prose = String(value || '')
     .replace(/【非正文·[\s\S]*?【非正文结束】/g, '')
     .replace(/\x60{3}[\s\S]*?\x60{3}/g, '')
-    .replace(/^\s*(?:#{1,6}|第[一二三四五六七八九十0-9]+章|\d+(?:\.\d+){1,2}[ \t]+|[图表]\s*\d+[-－.]\d+|[|｜]).*$/gm, '')
+    // Require a caption separator and a short title, not merely a leading
+    // number. “表5-2中…” and “第4章介绍…” can begin entire paragraphs.
+    .replace(/^[ \t　]*(?:#{1,6}|第[一二三四五六七八九十0-9]+章(?=[^。！？；\n]*$)|\d+(?:[.．]\d+){1,2}[ \t　]+|[|｜]).*$/gm, '')
+    .replace(/^[ \t　]*[图表][ \t　]*\d+[ \t　]*[-－—–.．][ \t　]*\d+[ \t　：:、]+(?![ \t　]|中(?:的|可以|给出|显示|，)|所示|表明|显示了|给出|可见|可以看出|反映了|说明了|所列|所描述|展示了|描绘了)[^。！？；\n]{1,90}$/gm, '')
     .replace(/^.*?[=＝].*?[（(]\d+[-－.]\d+[)）]\s*$/gm, '')
     .replace(/\[[\d,\s，、\-–]+\]/g, '');
   return (prose.match(/[\p{Script=Han}]|[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*/gu) || []).length;

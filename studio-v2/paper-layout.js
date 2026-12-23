@@ -106,7 +106,12 @@ const families={'宋体':'SimSun, "Songti SC", serif','黑体':'SimHei, "Microso
 // School profiles are independent from saved paper settings. Only explicit
 // template actions touch the library; changing a paper edits its own snapshot.
 const libraryKey='mcu-studio.paper-layout.profiles.v1';
-const baseTemplate={id:'base',name:'本科论文通用格式',diff:{}};
+// Keep the historical defaults for imported school deltas. Compact only the
+// built-in profile, so older backups and fully formatted projects round-trip.
+const baseTemplate={id:'base',name:'本科论文通用格式',diff:{
+  toc1:{multiple:1.35},toc2:{multiple:1.35},toc3:{multiple:1.35},toc4:{multiple:1.35},
+  en:{multiple:1.25},enk:{multiple:1.25},ref:{keepLines:true},
+}};
 const own=(obj,k)=>Object.prototype.hasOwnProperty.call(obj,k);
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const cleanName=v=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().replace(/\s+/g,' ').slice(0,40):'';
@@ -156,7 +161,8 @@ function cleanDiff(patch,strict=false){
 }
 const expand=diff=>Object.fromEntries(Object.keys(defaults).map(id=>[id,{...defaults[id],...diff[id]}]));
 export function resolvePaperLayout(value){
-  return expand(cleanDiff(value?.styles??value?.diff??value));
+  const style=value?.styles??value?.diff??value;
+  return expand(!record(style)||!Object.keys(style).length&&!validId(value?.id)?baseTemplate.diff:cleanDiff(style));
 }
 function parseLibrary(data,restore=false){
   if(!record(data)||data.format!=='mcu-wps-1'||!Array.isArray(data.library))throw new Error('模板备份格式错误');
@@ -175,7 +181,7 @@ export function mountPaperLayout(host,onChange){
   const el=key=>root.querySelector('#ml-'+key);
   const locate=k=>groups.findIndex(g=>g[1].includes(k));
   let projectId=null,selected='base',selectedName=baseTemplate.name;
-  let library=[],section='body',draft=expand({}),dialog=null,editing=true;
+  let library=[],section='body',draft=expand(baseTemplate.diff),dialog=null,editing=true;
   let previousLayout=null;
   let renderingControls=false;
   let cache='',pendingLibrary=false,blocked=false;

@@ -124,9 +124,13 @@ export function signalCapability(signal = '', interfaceType = '') {
   const raw = String(signal || '');
   // A wiring explanation may contain both TX and RX. The first field is
   // the controller-side signal, unless the MCU endpoint is named explicitly.
-  const endpoint = raw.match(/(?:主控|MCU|单片机)\s*(?:端|侧)?\s*(?:UART\d*[_\s-]?)?([TR]X)/i)?.[1];
+  const endpoint = raw.match(/(?:主控|MCU|单片机)\s*(?:端|侧|芯片)?\s*(?:(?:USART|UART)\d*[_\s-]?)?([TR]X|接收|发送)/i)?.[1]
+    || raw.match(/(?:接|连接至|→|->)\s*(?:USART|UART)\d+[_\s-]?([TR]X)/i)?.[1];
+  if (endpoint && /UART|USART|串口|[TR]XD?(?![A-Za-z])|异步串行/i.test(raw+' '+interfaceType)) {
+    return /RX|接收/i.test(endpoint) ? 'uart_rx' : 'uart_tx';
+  }
   const head = raw.split(/[（(]/, 1)[0].trim() || raw;
-  const value = `${interfaceType} ${endpoint ? 'UART_'+endpoint : head}`.toLowerCase().replace(/[\\/\-]/g, '_');
+  const value = `${interfaceType} ${head}`.toLowerCase().replace(/[\\/\-]/g, '_');
   if (/i2c.*(?:scl|时钟)|(?:scl|时钟).*i2c/.test(value)) return 'i2c_scl';
   if (/i2c.*(?:sda|数据)|(?:sda|数据).*i2c/.test(value)) return 'i2c_sda';
   if (/(?:uart|usart|串口).*(?:tx|发送)|(?:tx|发送).*(?:uart|usart|串口)/.test(value)) return 'uart_tx';

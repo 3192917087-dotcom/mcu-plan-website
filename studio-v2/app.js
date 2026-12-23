@@ -1,10 +1,10 @@
 import { cleanDeliveryText, showDeliveryReport, orderExportReferences } from './paper-delivery.js?v=20261223-10';
-import { mountPaperLayout, resolvePaperLayout } from './paper-layout.js?v=20261223-10';
+import { mountPaperLayout, resolvePaperLayout } from './paper-layout.js?v=20261223-30';
 import { structureSettings, structureFor, assignStructure } from './paper-structures.js?v=20261217-3';
 import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261222-3';
 import { applyPowerPolicy } from './power-policy.js?v=20261222-3';
 import { parseDeviceLine, resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261221-4';
-import { guideWriting, styleWarnings } from './writing-policy.js?v=20261223-10';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261223-30';
 import { mountIntake, showCircuitPreviews } from './intake.js?v=20261222-3';
 import {shouldReadProgram, templateMode, maskSecrets} from './program-reader.js?v=20261222-3';
 import {paperImages,readCircuitPage} from './paper-media.js?v=20261222-3';
@@ -14,31 +14,33 @@ import * as Store from './storage.js?v=20261222-3';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices, isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { schematicPinLookup } from './schematic-evidence.js?v=20261222-3';
-import * as Prompts from './prompts.js?v=20261223-10';
+import * as Prompts from './prompts.js?v=20261223-30';
 import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261223-9';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261222-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261222-3';
-import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261222-3';
+import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261223-30';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261223-9';
-import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261223-9';
-import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261223-9';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-10';
-import { allPins, compatiblePins } from './pin-data.js?v=20261222-3';
-import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261222-3';
-import * as Rules from './rules.js?v=20261223-10';
+import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261223-30';
+import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261223-30';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-30';
+import { allPins, compatiblePins } from './pin-data.js?v=20261223-30';
+import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261223-30';
+import * as Rules from './rules.js?v=20261223-30';
 import {
   FIGURE_ARTIFACT_TYPES,
   TABLE_ARTIFACT_TYPES,
   missingPlannedItems,
   lostPlannedItems, restorePhotoSlots,
   mergeFinalQualityIssues,
-  synchronizeArtifactPresentation,
+  synchronizeArtifactPresentation, normalizeOtherChapterReferences,
   validateArtifactLedger,
-} from './paper-quality.js?v=20261223-10';
+} from './paper-quality.js?v=20261223-30';
+
+import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolveParagraphEdits, applyProseReview } from './prose-review.js?v=20261223-30';
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261223-10';
+const APP_VERSION = '20261223-30';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -54,7 +56,7 @@ const MOTIVATION_REFRESH_MAX_MS = 4 * 60 * 1000;
 const MOTIVATION_SCHEDULE_VERSION = 2;
 const MOTIVATION_AI_INTERVAL = 4;
 const DEFAULT_BODY_CHARS = 15000;
-const QUALITY_ENGINE_VERSION = 7;
+const QUALITY_ENGINE_VERSION = 11;
 const MAX_PROGRAM_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_PROGRAM_TOTAL_CHARS = 240000;
 const PROGRAM_FILE_EXTENSIONS = new Set([
@@ -1245,7 +1247,7 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
   const quiet = requestTaskType === 'motivation';
   if (resolveAiProfile(config).id === 'deepseek' && ['hardware', 'reference-outline'].includes(requestTaskType)) {
     reasoning = true;
-    timeoutMs = Math.max(timeoutMs, 240000);
+    timeoutMs = Math.max(timeoutMs, requestTaskType==='hardware'?360000:240000);
   }
   let lastProgressAt = 0;
   try {
@@ -3018,7 +3020,7 @@ function artifactPlanKey(item) {
 function mergeRequiredArtifacts(outline, planned = []) {
   const facts = Prompts.factsForWriting(project.paper.factSheet);
   const devices = devicePlanGroups(facts.devices || [], facts.controller);
-  const baseline = Prompts.buildArtifactPlan({ outline, devices, functions: facts.functions, mappings: facts.mappings || [], fixedFacts:facts.fixedFacts || [], materials:project.paper.materials, targetBodyChars: desiredBodyChars(), referenceText: effectiveReferenceText(project.paper.materials) });
+  const baseline = Prompts.buildArtifactPlan({ outline, devices, functions: facts.functions, mappings: facts.mappings || [], fixedFacts:facts.fixedFacts || [], materials:project.paper.materials, writingBrief:project.paper.writingBrief?.content, targetBodyChars: desiredBodyChars(), referenceText: effectiveReferenceText(project.paper.materials) });
   const merged = [];
   [...planned, ...baseline].forEach(item => {
     if (item.type === 'hardware-block') return;
@@ -3028,12 +3030,15 @@ function mergeRequiredArtifacts(outline, planned = []) {
     const existing = merged.find(existing => {
       if (artifactPlanKey(existing) === artifactPlanKey(item)) return true;
       if (existing.type !== item.type || existing.chapterId !== item.chapterId || !sourceIds.length) return false;
+      // A large peripheral may need several individually numbered pin tables.
+      if(item.type==='pin-table' && /（第\d+组）/.test(item.title+existing.title))return false;
       return sourceIds.some(id => (existing.sourceFactIds || []).includes(id));
     });
     if (!existing) merged.push({ ...item, sourceFactIds: sourceIds });
     else {
       if (String(item.instruction || '').length > String(existing.instruction || '').length) existing.instruction = item.instruction;
       if (!existing.reason && item.reason) existing.reason = item.reason;
+      if (item.branchGuide) existing.branchGuide = item.branchGuide;
       if (!existing.sectionId && item.sectionId) existing.sectionId = item.sectionId;
       existing.sourceFactIds = unique([...(existing.sourceFactIds || []), ...sourceIds]);
     }
@@ -3151,7 +3156,10 @@ function synchronizeAllArtifactPresentation() {
     const saved = chapters[chapter.id];
     if (!saved?.content) return;
     const artifacts = (project.paper.artifacts || []).filter(item => String(item.chapterId) === String(chapter.id));
-    saved.content = synchronizePaperOrganization(synchronizeArtifactPresentation(saved.content, artifacts, photos.filter(a => String(a.chapterId) !== String(chapter.id))),chapter,project.paper.outline);
+    const aligned=Prompts.alignVerificationText(project.paper,chapter,saved.content);
+    const prose=Prompts.prepareManuscriptProse(aligned);
+    const withCaptions=synchronizeArtifactPresentation(prose, artifacts, photos.filter(a => String(a.chapterId) !== String(chapter.id)));
+    saved.content = synchronizePaperOrganization(normalizeOtherChapterReferences(withCaptions,chapter.id,project.paper.artifacts),chapter,project.paper.outline);
   });
 }
 
@@ -3384,7 +3392,7 @@ function authorNameReminder(records) {
   records.forEach((record, i) => {
     const parsed = record.authors ? record : Rules.parseReferences(record.formatted || '')[0];
     const names = parsed?.authors;
-    if (names && /[a-z]/i.test(String(names)) && !/[\u3400-\u9fff]/.test(String(names)) && !fullAuthorNames(names)) flagged.push(i+1);
+    if (names && /[a-z]/i.test(String(names)) && !/[\u3400-\u9fff]/.test(String(names)) && !fullAuthorNames(names,{allowMononym:true})) flagged.push(i+1);
   });
   return flagged.length ? '第 ' + flagged.join('、') + ' 条作者姓名可能不完整，请对照知网补全。' : '';
 }
@@ -3781,16 +3789,17 @@ function synchronizeReferenceOrder() {
 function completedDigest() {
   return activeChapterRecords(project.paper).filter(chapter => chapter?.content && chapter.inputRevision === project.factRevision && !['draft', 'stale'].includes(chapter.status)).map(chapter => {
     const headings = [...String(chapter.content).matchAll(/^#{0,3}\s*(\d+[.．]\d+(?:[.．]\d+)?\s*[^\n]+)$/gm)].map(match => match[1]).slice(0, 18);
-    const points = String(chapter.content).split(/\n{2,}/).map(item => item.replace(/^#{1,6}\s*/, '').replace(/\s+/g, ' ').trim()).filter(item => item.length >= 70 && !item.startsWith('【') && !item.startsWith('|')).slice(0, 12).map(item => item.slice(0, 120));
+    const points = headings.map(title=>title.replace(/^\d+(?:\.\d+)+\s*/, '')).filter(t=>!t.includes('本章小结'));
     const figures = (project.paper.artifacts || []).filter(item => item.chapterId === String(chapter.id)).map(item => item.title).slice(0, 18);
-    return `第${chapter.id}章已完成且后续章节不得复述：标题=${headings.join('；') || '按目录完成'}；已详细阐述=${points.join('；') || '无'}；已使用图表=${figures.join('；') || '无'}`;
+    return `第${chapter.id}章已完成且后续章节不得复述：已讨论=${points.join('；') || '按目录完成'}；已使用图表=${figures.join('；') || '无'}`;
   }).join('\n');
 }
 
 function comparableParagraphs(value) {
-  return String(value || '').split(/\n{2,}/).map(paragraph => paragraph
+  // A drawing may contain blank lines. Compare only the surrounding prose.
+  return String(value || '').replace(/【非正文(?:·[^】]*)?】[\s\S]*?【非正文结束】|\x60{3}[\s\S]*?\x60{3}/g,'\n\n')
+    .split(/\n{2,}/).map(paragraph => paragraph
     .replace(/^#{1,6}\s*/, '')
-    .replace(/【非正文·[\s\S]*?【非正文结束】/g, '')
     .replace(/\s+/g, '')
     .trim())
     .filter(paragraph => paragraph.length >= 90 && !paragraph.startsWith('|') && !/^\d+(?:\.\d+){1,2}[^，。]{0,40}$/.test(paragraph));
@@ -3805,12 +3814,21 @@ function paragraphGrams(value, size = 3) {
 
 function paragraphSimilarity(left, right) {
   const lengthRatio = Math.min(left.length, right.length) / Math.max(left.length, right.length);
-  if (lengthRatio < 0.68) return 0;
+  if (lengthRatio < 0.38) return 0;
   const a = paragraphGrams(left);
   const b = paragraphGrams(right);
   if (!a.size || !b.size) return 0;
   let overlap = 0;
   a.forEach(item => { if (b.has(item)) overlap += 1; });
+  // A paragraph may reappear as a large fragment of a longer one. Compare
+  // containment as well as Jaccard, requiring a substantial shared passage.
+  const contained=overlap/Math.min(a.size,b.size);
+  if (overlap>=55 && contained>=.59) {
+    const left5=paragraphGrams(left,5), right5=paragraphGrams(right,5);
+    let shared=0;
+    left5.forEach(g=>{if(right5.has(g))shared++});
+    if(shared>=36 && shared>=Math.min(left5.size,right5.size)*.44)return Math.max(.82,contained);
+  }
   return overlap / (a.size + b.size - overlap);
 }
 
@@ -3818,7 +3836,11 @@ function crossChapterDuplicateIssues(chapterId, content) {
   const current = comparableParagraphs(content);
   const issues = [];
   activeChapterRecords(project.paper).forEach(previous => {
-    if (!previous?.content || Number(previous.id) >= Number(chapterId) || previous.status === 'stale') return;
+    // The introduction is written last. Keep detailed requirements where
+    // they belong and rewrite the introductory background if both repeat.
+    const here=project.paper.outline?.find(c=>String(c.id)===String(chapterId));
+    const rank=c=>hasChapterRole(c,'introduction')?2.5:Number(c.id);
+    if (!previous?.content || rank(previous)>=rank(here||{id:chapterId}) || previous.status==='stale') return;
     const earlier = comparableParagraphs(previous.content);
     current.forEach(paragraph => {
       const match = earlier.find(candidate => paragraph.slice(0, 180) === candidate.slice(0, 180) || paragraphSimilarity(paragraph, candidate) >= 0.78);
@@ -3899,7 +3921,7 @@ function normalizeChapterText(value, chapter) {
     .replace(/【非正文·(?:待插入|此处插入)[：:]?\s*([^】]+)】/g, '【非正文·插图位置：$1】')
     .replace(/\n{3,}/g, '\n\n');
   if (!hasChapterRole(chapter, 'introduction')) text = text.replace(/(?<![A-Za-z0-9_\]])\[(\d+)\]/g, '');
-  return text.trim();
+  return Prompts.prepareManuscriptProse?.(text) ?? text.trim();
 }
 
 function requiredTertiaryHeadings(chapter) {
@@ -3965,10 +3987,21 @@ function mermaidFlowIssues(block, artifactTitle = '流程图') {
   if ((code.match(/\(\[\s*开始\s*\]\)/g) || []).length !== 1 || (code.match(/\(\[\s*结束\s*\]\)/g) || []).length !== 1) issues.push(`${artifactTitle}必须各有且只有一个“开始”和“结束”节点`);
   if (!/\(\[\s*开始\s*\]\)/.test(code) || !/\(\[\s*结束\s*\]\)/.test(code)) issues.push(`${artifactTitle}的开始和结束必须使用圆角终止节点`);
   if (nodeIds.size < 5) issues.push(`${artifactTitle}少于5个有效节点`);
+  const decisions=code.match(/\{[^{}]+\}/g)||[];
+  // Two independent inputs need two decisions and their own failure exits.
+  // Permit one extra short node for convergence instead of forcing the model
+  // to merge both channels into one validity bit.
+  const pair=decisions.length===2 && decisions.every(d=>/有效|校验|正常|成功|可用|范围/.test(d)) &&
+    /采集|读取|采样|接收|测量/.test(code) && !decisions.some(d=>d.length>32);
   const taskCount=nodeIds.size-Number(/\bCycleEnd\(\[结束\]\)/.test(code));
-  if (taskCount > 9 || lines.length > 18) issues.push(`${artifactTitle}过于复杂，应精简到9个节点以内`);
-  if ((code.match(/\{[^{}]+\}/g) || []).length > 2) issues.push(`${artifactTitle}判断节点超过2个，分支需要归纳`);
-  if (!/\{[^{}]+\}/.test(code) || !/(?:--\s*(?:是|否)\s*-->|-->\|(?:是|否)\|)/.test(code)) issues.push(`${artifactTitle}缺少简洁的是/否判断分支`);
+  if (taskCount > (pair?10:9) || lines.length > 18) issues.push(`${artifactTitle}过于复杂，应精简到9个节点以内`);
+  if (decisions.length>2) issues.push(`${artifactTitle}判断节点超过2个，分支需要归纳`);
+  const end=code.match(/\b(\w+)\s*\(\[\s*结束\s*\]\)/)?.[1];
+  const repeat=end && code.match(new RegExp('(?:^|\\n)\\s*'+end+'\\s*-->\\s*(\\w+)'))?.[1];
+  const repeatsSetup=repeat && new RegExp('\\b'+repeat+'\\s*(?:\\(\\[\\s*开始|\\[[^\\]\\n]*(?:初始化|上电|复位启动))').test(code);
+  const cycle=/主程序|主循环/.test(artifactTitle) && repeat && nodeIds.has(repeat) && !repeatsSetup;
+  if(repeatsSetup)issues.push(artifactTitle+'的循环不能回到开始或一次性初始化，改为回到首个周期任务。');
+  if ((!decisions.length&&!cycle) || (decisions.length&&!/(?:--\s*(?:是|否)\s*-->|-->\|(?:是|否)\|)/.test(code))) issues.push(`${artifactTitle}缺少简洁的是/否判断分支`);
   if (/\b(?:subgraph|classDef|style|click)\b|<\/?[A-Za-z][^>]*>/i.test(code)) issues.push(`${artifactTitle}包含不必要的样式、子图或HTML语法`);
   return issues;
 }
@@ -3995,6 +4028,9 @@ function mermaidTimingIssues(block, artifactTitle = '时序图') {
   if (!/^flowchart\s+LR\s*$/im.test(code)) issues.push(`${artifactTitle}必须使用flowchart LR按时间从左向右横向绘制`);
   if (/^sequenceDiagram\s*$/im.test(code) || /^flowchart\s+TD\s*$/im.test(code)) issues.push(`${artifactTitle}不能使用纵向时序布局`);
   if ((code.match(/\(\[\s*开始\s*\]\)/g) || []).length !== 1 || (code.match(/\(\[\s*结束\s*\]\)/g) || []).length !== 1) issues.push(`${artifactTitle}必须各有且只有一个“开始”和“结束”节点`);
+  if (/\b[A-Za-z]\w*\s*\{/.test(code)) issues.push(`${artifactTitle}用菱形判断画成了程序流程图。请按正常传输顺序串联各阶段，异常处理只在正文说明。`);
+  if (/DHT[\s-]*11(?![a-z0-9])/i.test(artifactTitle) && (!/18\s*(?:ms|毫秒)/i.test(code) || !/40\s*(?:位|bit)|5\s*(?:字节|bytes?)|16\s*位[\s\S]+16\s*位[\s\S]+8\s*位/i.test(code)))
+    issues.push(`${artifactTitle}应标明主机起始拉低至少18 ms及40位数据传输阶段。`);
   if (nodeIds.size < 5) issues.push(`${artifactTitle}缺少完整的发起、应答、数据传输和结束过程`);
   if (nodeIds.size > 9) issues.push(`${artifactTitle}超过9个节点，应精简横向时间过程`);
   if (/\b(?:subgraph|classDef|style|click)\b|<\/?[A-Za-z][^>]*>/i.test(code)) issues.push(`${artifactTitle}包含不必要的样式、子图或HTML语法`);
@@ -4025,13 +4061,20 @@ function visualContentBlocks(content = '') {
 
 function consecutiveVisualIssues(content = '', gap = 80) {
   const blocks = visualContentBlocks(content);
+  const label=block=>{
+    const start=String(content).slice(block.start,block.end);
+    const number=start.match(/(?:^|[：:])\s*([图表]\s*\d+\s*[-－—.]\s*\d+)/)?.[1]
+      || (block.type==='table' && String(content).slice(0,block.start).match(/(?:^|\n)\s*(表\s*\d+\s*[-－—.]\s*\d+)[^\n]*\s*$/)?.[1]);
+    return number || (block.type==='figure'?'图':'表');
+  };
   const issues = [];
   for (let index = 1; index < blocks.length; index += 1) {
     const between = String(content).slice(blocks[index - 1].end, blocks[index].start)
+      .replace(/^\s*[图表]\s*\d+\s*[-－—.]\s*\d+\s+[^\n，。；]{1,90}$/gm, '')
       .replace(/^\s*\d+(?:\.\d+){1,2}\s+[^\n]+$/gm, '')
       .replace(/\s+/g, '');
     const substantive = (between.match(/[\u3400-\u9fffA-Za-z0-9]/g) || []).length;
-    if (substantive < gap) issues.push(`存在连续的${blocks[index - 1].type === 'figure' ? '图' : '表'}与${blocks[index].type === 'figure' ? '图' : '表'}，中间缺少实质正文段落`);
+    if (substantive < gap) issues.push(`${label(blocks[index-1])}与${label(blocks[index])}之间缺少实质正文段落。现有${substantive}字，不计标题题注应至少${gap}字，补充具体条件、信号变化或判断原因。`);
   }
   return unique(issues);
 }
@@ -4052,7 +4095,7 @@ function artifactDetailIssues(content, artifacts = []) {
       return;
     }
     if (artifact.type === 'flowchart') {
-      issues.push(...mermaidFlowIssues(block, artifact.title));
+      issues.push(...mermaidFlowIssues(block, artifact.title), ...(Prompts.branchProblems?.(block,artifact,content)||[]));
     } else if (artifact.type === 'device-image' || artifact.type === 'result-image' || artifact.type === 'circuit') {
       if (!/插图位置|待插入|此处插入/.test(block)) issues.push(`${artifact.title}缺少简短插图提示`);
     } else if (['system-framework', 'software-architecture'].includes(artifact.type)) {
@@ -4062,7 +4105,11 @@ function artifactDetailIssues(content, artifacts = []) {
     } else if (['comparison-table', 'pin-table', 'test-table'].includes(artifact.type)) {
       const aroundTitle = String(content || '').slice(Math.max(0, String(content || '').indexOf(artifact.title) - 200), String(content || '').indexOf(artifact.title) + 3500);
       if (!/^\s*\|.*\|\s*$/m.test(aroundTitle) || !/^\s*\|\s*:?-{3,}/m.test(aroundTitle)) issues.push(`${artifact.title}尚未生成可用的Markdown数据表格`);
-      if (artifact.type === 'comparison-table' && !tableRowGroups(aroundTitle).some(table => table.length >= 5)) issues.push(`${artifact.title}至少需要包含实际选用型号和2个候选型号`);
+      const body=String(content||'').slice(artifactAnchorIndex(content,artifact));
+      const rows=tableRowGroups(body)[0]||[];
+      const limit=artifact.type==='comparison-table'?10:8;
+      if(rows.length>limit+2)issues.push(artifact.title+'有'+(rows.length-2)+'行数据，最多'+limit+'行。合并同类判据，不能丢失独立分支或原有观测记录。');
+      if (artifact.type === 'comparison-table' && rows.length < 5) issues.push(`${artifact.title}至少需要包含实际选用型号和2个候选型号`);
     } else if (artifact.type === 'formula') {
       if (!/[=＝]/.test(block) || !/(?:式中|其中|变量)/.test(block) || !/(?:单位|表示|用途)/.test(block)) issues.push(`${artifact.title}缺少公式、变量、单位或用途说明`);
     }
@@ -4078,7 +4125,14 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
     const missingHeadings = missingRequiredHeadings(chapter, cleanDeliveryText(bestContent));
     const ledgerIssues = validateArtifactLedger({ artifacts: chapterArtifacts, chapters: { [chapter.id]: { id: chapter.id, content: bestContent } }, outline: project.paper.outline }).map(item => item.message);
     const gaps = missingPlannedItems([{id:chapter.id, content:bestContent}], chapterArtifacts);
-    const contextIssues = Prompts.testContextIssues?.(project,chapter,bestContent) || [];
+    const proseIssues=txt=>[
+      ...(Prompts.testContextIssues?.(project,chapter,txt)||[]),
+      ...(Prompts.engineeringIssues?.(project.paper.factSheet,txt)||[]),
+      ...(Prompts.citationSupportIssues?.(chapter,project.paper.referenceRecords,txt)||[]),
+      ...(Prompts.editingTraces?.(txt)||[]).map(t=>'直接陈述功能和技术判据，删除这处资料或编辑说明并保留故障事实：'+t),
+      ...styleWarnings(txt).slice(0,3),
+    ];
+    const contextIssues = proseIssues(bestContent);
     const detailIssues = unique([
       ...(cleanDeliveryText(bestContent)!==bestContent.trim()?['去除作者提示、编辑说明和未填占位，保留图位、图形代码和技术内容。']:[]),
       ...contextIssues,
@@ -4094,13 +4148,13 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
         role: 'system',
         content: `你是本科论文章节质量补强编辑。${budget.instruction}${oversize?'现有正文约'+originalChars+'字，压缩重复背景和逐行复述表格的句子，保留有效信息。':''}请在不删减有效信息、不改变确认事实、不增加新器件/引脚/功能的前提下，修复指定章节的标题、图表说明和跨章重复问题。优先补齐problemsToRepair中列出的每一项图表、公式、表格或Mermaid流程图，不得遗漏。requiredSections中的二级、三级标题必须全部出现且顺序不变，三级标题数量以目录为准，不得擅自压缩。对标记为跨章重复的段落必须按照本章唯一职责重新组织：删除在前文已经完整介绍的参数、原理、接线或程序步骤，只保留一句必要衔接，再补入本章专属分析，禁止仅替换同义词。
 
-每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。artifacts中的每张图都按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表都按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式都按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”，不得漏引、混用编号或单独成段。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。程序流程图使用flowchart TD，必须实际写出 A([开始]) 和唯一的 Z([结束])，持续轮询先完成本轮，再从 Z 回到采集入口，不回到初始化。核对判断分支与正文，读取失败时严格按正文所述路径运行。主干自上而下、最多9个节点和2个判断节点，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts及本章职责分配，第三章只写硬件，第四章只写软件。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
+每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。${Prompts.visualReferenceStyle}程序流程图使用flowchart TD，必须实际写出 A([开始]) 和唯一的 Z([结束])，持续轮询先完成本轮，再从 Z 回到采集入口，不回到初始化。核对判断分支与正文，读取失败时严格按正文所述路径运行。主干自上而下、通常不超过9个节点和2个判断，两个独立输入的有效性分支可用10个节点，主程序若仅负责循环调度可把分支放在子流程图中，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，一次正常传输的各阶段串联，不画程序判断分支，超时与重试在正文说明，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts及本章职责分配，第三章只写硬件，第四章只写软件。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
       },
       { role: 'user', content: JSON.stringify({ pass: pass + 1, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, chapterResponsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), completedChapterLedger: completedDigest(), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), chapterArtifacts, problemsToRepair: [...missingHeadings.map(item => `缺少目录标题或小节正文：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], existingChapter: bestContent }, null, 2) },
     ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, `内容补强${pass ? '复核' : ''}`) });
     const revised = restorePhotoSlots(chapter,synchronizeArtifactPresentation(normalizeChapterText(raw, chapter), chapterArtifacts),chapterArtifacts);
     const revisedLedger = validateArtifactLedger({ artifacts: chapterArtifacts, chapters: { [chapter.id]: { id: chapter.id, content: revised } }, outline: project.paper.outline });
-    const revisedContext = Prompts.testContextIssues?.(project,chapter,revised) || [];
+    const revisedContext = proseIssues(revised);
     const revisedProblems = Number(cleanDeliveryText(revised)!==revised.trim()) + revisedContext.length + missingRequiredHeadings(chapter, cleanDeliveryText(revised)).length + unique([...artifactDetailIssues(revised, chapterArtifacts), ...revisedLedger.map(item => item.message)]).length + unique([...internalDuplicateIssues(revised), ...crossChapterDuplicateIssues(chapter.id, revised), ...consecutiveVisualIssues(revised,budget.gap)]).length + longProseParagraphIssues(revised).length;
     const originalProblems = missingHeadings.length + detailIssues.length + duplicateIssues.length + paragraphIssues.length;
     const remaining=missingPlannedItems([{id:chapter.id,content:revised}],chapterArtifacts);
@@ -4108,7 +4162,9 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
     const regressed=(cleanDeliveryText(revised)!==revised.trim() && cleanDeliveryText(bestContent)===bestContent.trim()) || revisedContext.some(issue=>!contextIssues.includes(issue)) || missingRequiredHeadings(chapter,cleanDeliveryText(revised)).some(h=>!missingHeadings.includes(h));
     const newChars=countBodyChars(revised);
     const shorter=oversize && newChars<originalChars && newChars>=Math.floor(budget.target*.90) &&
-      revisedProblems<=originalProblems-gaps.length && !hasChapterRole(chapter,'introduction');
+      revisedProblems<=originalProblems-gaps.length;
+    const cited=t=>[...t.matchAll(/\[(\d+)\]/g)].map(m=>m[1]).join(',');
+    if(hasChapterRole(chapter,'introduction') && cited(bestContent) && cited(bestContent)!==cited(revised)) break;
     if (dropped || regressed || !newChars || !shorter && (newChars < Math.max(Math.min(700,budget.target*.55), Math.floor(originalChars * 0.72)) ||
         (remaining.length >= gaps.length && revisedProblems >= originalProblems - gaps.length))) {
       if((gaps.length || contextIssues.length) && pass===0)continue;
@@ -4215,7 +4271,9 @@ function renderGeneration() {
   const blockingIssueCount = checkedIssues?.filter(item => item.severity === 'blocking').length || 0;
   const warningIssueCount = checkedIssues?.filter(item => item.severity !== 'blocking').length || 0;
   const completedMessage = checkedIssues === null
-    ? generation.message
+    ? (canReviewCurrentDraft() && /质量规则已更新/.test(generation.message)
+      ? '已有正文和排版已保留。选择「AI 复核当前稿」可按新规则检查并优化，完成后下载 Word。'
+      : generation.message)
     : checkedIssues.length
       ? `论文已生成，最终仍有${blockingIssueCount ? `${blockingIssueCount}项重点问题` : ''}${blockingIssueCount && warningIssueCount ? '和' : ''}${warningIssueCount ? `${warningIssueCount}项提醒` : ''}；当前稿仍可下载`
       : '论文最终检查通过';
@@ -4271,6 +4329,9 @@ function renderGeneration() {
   const startButton = $('btn-start-generation');
   startButton.disabled = generation.status === 'running';
   startButton.textContent = generation.status === 'running' ? '正在生成' : ['paused', 'failed'].includes(generation.status) ? '继续生成' : generation.status === 'stale' ? '按新资料更新论文' : generation.status === 'completed' ? '重新生成论文' : '开始生成论文';
+  const reviewButton=$('btn-review-current');
+  if(reviewButton)reviewButton.hidden = generation.status!=='completed' || !canReviewCurrentDraft();
+  if(generation.reviewOnly && ['failed','paused'].includes(generation.status))startButton.textContent='继续复核';
   $('btn-pause-generation').hidden = generation.status !== 'running';
   renderQuality(quality);
 }
@@ -4306,7 +4367,7 @@ function paperWritingMessages(messages, chapter = null) {
 async function prepareWritingBrief(signal) {
   if (!shareWritingBrief()) return;
   const profile = resolveAiProfile(paperApiConfig(), true);
-  const stamp = inputStamp({ source: briefInput(project), model: profile.model, version: 4 });
+  const stamp = inputStamp({ source: briefInput(project), model: profile.model, version: 5 });
   if (project.paper.writingBrief?.status === 'ready' && project.paper.writingBrief.inputStamp === stamp) return;
   const generation = project.paper.generation;
   generation.phase = 'planning';
@@ -4344,11 +4405,23 @@ async function prepareWritingBrief(signal) {
 
 async function requestKimiChapterRepair(chapter, content, problems, signal) {
   let messages = buildKimiPatchMessages({ chapter, content, problems, facts: Prompts.factsForWriting(project.paper.factSheet),
+    writingBrief: project.paper.writingBrief?.content, testInfo:project.paper.materials?.testInfo,
+    softwareTestContext: Prompts.controlNotesForTest?.(project,chapter),
     artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id),
     references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], digest: completedDigest() });
+  const diagrams=(project.paper.artifacts||[]).filter(a=>a.chapterId===chapter.id && ['flowchart','timing','system-framework','software-architecture'].includes(a.type));
+  const existing=new Set(artifactDetailIssues(content,diagrams));
   for (let attempt = 0; attempt < 2; attempt++) {
     const raw = await callAi(messages, { task: 'patch', schema: AI_SCHEMAS.patch, jsonMode: true, maxTokens: 9000, signal, requestLabel: chapterProgressLabel(chapter, '局部修复') });
-    try { return applyKimiPatch(content, JSON.parse(raw)); }
+    try {
+      const candidate=applyKimiPatch(content,JSON.parse(raw));
+      const introduced=artifactDetailIssues(candidate,diagrams).filter(x=>!existing.has(x));
+      if(introduced.length){
+        if(attempt)return content;
+        throw new Error('修改后图示出现新问题，须同时解决。'+introduced.join('。'));
+      }
+      return candidate;
+    }
     catch (error) {
       if (attempt) throw error;
       messages = [...messages, { role: 'user', content: `上一版补丁不能安全应用：${error.message}。重新输出完整补丁，find必须逐字来自原章、唯一、不重叠。` }];
@@ -4451,16 +4524,19 @@ async function expandBodyIfNeeded(signal) {
 function abstractPolicyIssues(abstractCn = '', abstractEn = '') {
   const combined = `${abstractCn}\n${abstractEn}`;
   const issues = [];
-  const models = unique((project.paper.factSheet?.devices || []).map(device => device.model).filter(model => String(model).length >= 3));
+  const models = unique((project.paper.factSheet?.devices || []).map(device => device.model).filter(model => String(model).length >= 3 && /[a-zA-Z].*\d|\d.*[a-zA-Z]/.test(model)));
   const escapedModels = models.map(model => String(model).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if ((escapedModels.length && new RegExp(escapedModels.join('|'), 'i').test(combined)) || /\b(?:STM32[A-Z0-9-]*|STC\d+[A-Z0-9-]*|AT89[A-Z0-9-]*|DHT\d+|DS18B20|ESP[-_]?0?1S?|ESP8266|HC[-_]?SR\d+|MQ[-_]?\d+|SG90)\b/i.test(combined)) issues.push('摘要出现具体器件或芯片型号');
   if (/\bP[A-H]\d{1,2}\b|\bGPIO[A-Z0-9_]*\b|\b(?:TIM|USART|I2C|SPI)\d+_[A-Z]+\b/i.test(combined)) issues.push('摘要出现具体引脚、外设实例或寄存器式信息');
-  if (/\d+(?:\.\d+)?\s*(?:%|℃|°C|V|mV|A|mA|ms|s|秒|毫秒|次|小时|h|Hz|kHz|MHz|cm|mm|m)\b/i.test(combined)) issues.push('摘要出现带单位的具体测试或阈值数据');
+  if (/\d+(?:\.\d+)?\s*(?:%|℃|°C|V|mV|A|mA|ms|s|秒|毫秒|次|小时|h|Hz|kHz|MHz|cm|mm|m)(?![A-Za-z0-9])/i.test(combined)) issues.push('摘要出现带单位的具体测试或阈值数据');
   return issues;
 }
 
 function frontMatterPolicyIssues(result = {}) {
   const issues = abstractPolicyIssues(result.abstractCn, result.abstractEn);
+  issues.push(...(Prompts.frontLanguageIssues?.(result,project.paper.factSheet)||[]));
+  const traces=Prompts.editingTraces?.([result.abstractCn,result.abstractEn,result.acknowledgment].join('\n'));
+  if(traces?.length)issues.push('前置页存在编辑痕迹：'+traces[0]+'。直接写研究范围、工作机制或判据，保留实际故障。');
   // 仅匹配整段占位内容。标题后有正文、致谢较短或项目缺少试验资料都不应误判。
   const isPlaceholder = (value, keyword = false) => {
     if (typeof value !== 'string') return true;
@@ -4470,6 +4546,8 @@ function frontMatterPolicyIssues(result = {}) {
     if (keyword) return /^(?:keywords?|关键词|关键字)[0-9一二三四五]*$/.test(content) || /^\s*n\/a\s*$/i.test(value);
     return /^(?:na|here|text|content|内容|正文)$/.test(content);
   };
+  const observation=Prompts.recordConflict?.(project.paper.materials?.testInfo,[result.abstractCn,result.abstractEn].join('\n'));
+  if(observation)issues.push(observation);
   if(!Prompts.hasTestRecords(project.paper.materials?.testInfo) && Prompts.unsupportedTestClaim([result.abstractCn,result.abstractEn].join('\n')))issues.push('摘要缺少实测记录支持，改述功能设计、验证方法与判据');
   if (!Prompts.hasTestRecords(project.paper.materials?.testInfo) && /未形成实测结论|资料未提供|未提供(?:测试记录|实测数据|原理图|源程序)|no measured conclusions? (?:are|were) formed/i.test([result.abstractCn,result.abstractEn].join('\n'))) {
     issues.push('请用可验证的设计范围和判据概括结论，避免描述资料收集过程。保留实际限制，不得声称已实测。');
@@ -4478,7 +4556,8 @@ function frontMatterPolicyIssues(result = {}) {
   const abstractEn = String(result.abstractEn || '').replace(/^\W*(?:english\s*)?abstract\b/i, '');
   if (isPlaceholder(result.abstractEn) || !/[a-z]{3}/i.test(abstractEn)) issues.push('请补齐与中文摘要对应的英文摘要');
   const abstractLength = abstractCn.replace(/\s+/g, '').length;
-  const abstractParagraphs = abstractCn.split(/\n\s*\n/).map(item => item.trim()).filter(Boolean);
+  // Match the DOCX exporter. Some models separate paragraphs with a single LF.
+  const abstractParagraphs = abstractCn.split(/\n\s*\n/.test(abstractCn)?/\n\s*\n/:/\n/).map(item => item.trim()).filter(Boolean);
   if (abstractLength < 300 || abstractLength > 500) issues.push(`中文摘要应控制在300至500字，当前约${abstractLength}字`);
   if (abstractParagraphs.length < 2 || abstractParagraphs.length > 3) issues.push('中文摘要应分为2至3个自然段');
   const titleEn = String(result.titleEn || '').trim();
@@ -4503,17 +4582,19 @@ async function generateExtras(signal) {
   await saveGenerationCheckpoint();
   const raw = await callAi(paperWritingMessages(Prompts.buildExtrasMessages(project)), { reasoning: false, maxTokens: 5500, jsonMode: true, signal, requestLabel: '英文题目与中英文摘要' });
   let result = await parseAiJson(raw, { signal, requestLabel: '摘要整理', maxTokens: 5500 });
+  result=Prompts.prepareFrontMatter?.(result) ?? result;
   let policyIssues = frontMatterPolicyIssues(result);
-  if (policyIssues.length) {
+  if (policyIssues.length && !Prompts.englishAbstractJob?.(result,policyIssues)) {
     generation.activeRequestLabel = '修正摘要表达';
     generation.message = '正在核对中英文摘要、验证依据和关键词';
     await saveGenerationCheckpoint();
     try {
       const repairedRaw = await callAi([
         { role: 'system', content: Prompts.abstractRepairGuide+'你是本科论文摘要编辑。请保持英文题目、中英文摘要、中英文关键词和致谢字段完整，只修复列出的问题。英文题目准确对应中文题目。中文摘要严格控制在300至500字并分为2至3个自然段，只概述研究目的、总体方法、主要功能、验证方式和结论，不展开器件选型、接线、程序步骤或调试过程；英文摘要语义一致。禁止具体器件型号、芯片料号、引脚、寄存器、函数名、阈值和任何带单位的具体测试数据；使用“微控制器、传感器、显示模块、无线通信模块”等类别名称。中英文关键词各3至5个且含义、顺序对应。不要引用文献、图表或章节。致谢不出现人名、学校名、单位名和模板化开头。只返回与原结构一致的JSON。' },
-        { role: 'user', content: JSON.stringify({ title: project.title, problems: policyIssues, testInfo: project.paper.materials?.testInfo || '无测试记录，仅说明方法与预期响应，不增加实测结果', existing: result }, null, 2) },
+        { role: 'user', content: JSON.stringify({ title: project.title, problems: policyIssues, compression:Prompts.frontRepairPlan?.(result,policyIssues), testInfo: project.paper.materials?.testInfo || '', existing: result }, null, 2) },
       ], { reasoning: false, maxTokens: 5500, jsonMode: true, signal, requestLabel: '摘要质量补强' });
-      const candidate = await parseAiJson(repairedRaw, { signal, requestLabel: '摘要质量补强', maxTokens: 5500 });
+      const parsed = await parseAiJson(repairedRaw, { signal, requestLabel: '摘要质量补强', maxTokens: 5500 });
+      const candidate=Prompts.prepareFrontMatter?.(parsed) ?? parsed;
       const nextIssues = frontMatterPolicyIssues(candidate);
       if (Prompts.canUseFrontMatterRevision(result,candidate,policyIssues,nextIssues)) {
         result=candidate;
@@ -4542,7 +4623,7 @@ function applyAuditRepairs(audit) {
     if (!chapter?.content) continue;
     const occurrences = chapter.content.split(issue.find).length - 1;
     if (occurrences !== 1) continue;
-    const candidate = chapter.content.replace(issue.find, issue.replace);
+    const candidate = chapter.content.replace(issue.find, () => issue.replace);
     const chapterArtifacts = (project.paper.artifacts || []).filter(item => item.chapterId === String(issue.chapterId));
     const normalized = synchronizeArtifactPresentation(candidate, chapterArtifacts);
     // A proposed caption/number change can be reverted by the fixed artifact ledger.
@@ -4550,6 +4631,12 @@ function applyAuditRepairs(audit) {
     if (normalized === chapter.content || (normalized.includes(issue.find) && !normalized.includes(issue.replace))) continue;
     if (countBodyChars(normalized) < Math.floor(countBodyChars(chapter.content) * 0.78) ||
         lostPlannedItems(issue.chapterId, chapter.content, normalized, chapterArtifacts).length) continue;
+    // Reject a reviewer's textual fix if it would break a required diagram:
+    // in particular a continuous main loop still ends each scheduling cycle.
+    if(chapterArtifacts.length && /-->|flowchart|mermaid|【非正文|\(\[结束\]\)/i.test(issue.find+issue.replace)){
+      const previous = new Set(artifactDetailIssues(chapter.content,chapterArtifacts));
+      if(artifactDetailIssues(normalized,chapterArtifacts).some(problem=>!previous.has(problem)))continue;
+    }
     chapter.content = normalized;
     chapter.updatedAt = nowIso();
     issue.autoRepaired = true;
@@ -4641,6 +4728,10 @@ function localQualityIssues() {
   const seenParagraphs = new Map();
   activeChapterRecords(project.paper).forEach(chapter => {
     const text = String(chapter.content || '');
+    (Prompts.citationSupportIssues?.(chapter,project.paper.referenceRecords,text)||[]).forEach((message,index)=>
+      issues.push({id:'citation-support-'+chapter.id+'-'+index,chapterId:chapter.id,severity:'blocking',message}));
+    (Prompts.engineeringIssues?.(project.paper.factSheet,text)||[]).forEach((message,index)=>
+      issues.push({id:'technical-'+chapter.id+'-'+index,chapterId:chapter.id,severity:'blocking',message}));
     text.split(/\n{2,}/).map(paragraph => paragraph.replace(/\s+/g, '').replace(/^#{1,6}/, '')).filter(paragraph => paragraph.length >= 100 && !paragraph.startsWith('【')).forEach(paragraph => {
       const key = paragraph.slice(0, 180);
       if (seenParagraphs.has(key) && seenParagraphs.get(key) !== chapter.id) issues.push({ id: makeId('duplicate'), severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章与第${seenParagraphs.get(key)}章存在重复段落` });
@@ -4653,12 +4744,16 @@ function localQualityIssues() {
     duplicateHeadingIssues(text).forEach((message, index) => issues.push({ id: `duplicate-heading-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     consecutiveVisualIssues(text,Prompts.proseBudget(chapter,project.paper.artifacts).gap).forEach((message, index) => issues.push({ id: `visual-spacing-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     longProseParagraphIssues(text).forEach((message, index) => issues.push({ id: `paragraph-length-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
-    styleWarnings(text).forEach((message, index) => issues.push({
-      id: 'style-' + chapter.id + '-' + index, severity: 'warning', chapterId: chapter.id,
-      message, repairable: false,
-    }));
+    styleWarnings(text).forEach((message,index)=>{
+      const repairable=message.startsWith('相邻句反复用');
+      issues.push({id:'style-'+chapter.id+'-'+index,severity:'warning',chapterId:chapter.id,
+        message, type:repairable?'repeated-leads':'style',repairable});
+    });
     if(cleanDeliveryText(text)!==text.trim())issues.push({id:'editor-note-'+chapter.id,severity:'blocking',chapterId:chapter.id,message:'第'+chapter.id+'章夹有编辑或补图提示，请去除提示并保留图位、数据与事实限制。'});
-    (Prompts.softwareControlIssues?.(chapter,text)||[]).forEach((message,index)=>
+    for(const [index,trace] of (Prompts.editingTraces?.(text)||[]).entries())issues.push({
+      id:'material-note-'+chapter.id+'-'+index,severity:'blocking',chapterId:chapter.id,
+      message:'删除资料收集或写作说明“'+trace+'”，直接说明本系统的工作过程、实物参数选取方法或判据，保留实际故障与限制。'});
+    (Prompts.softwareControlIssues?.(chapter,text,project.paper.factSheet)||[]).forEach((message,index)=>
       issues.push({id:'software-control-'+chapter.id+'-'+index,severity:'blocking',chapterId:chapter.id,message}));
     const missingHeadings = missingRequiredHeadings(outline.find(c=>String(c.id)===String(chapter.id)) || chapter, cleanDeliveryText(text));
     if (missingHeadings.length) issues.push({ id: `headings-missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章缺少目录标题或小节正文：${missingHeadings.join('、')}` });
@@ -4667,7 +4762,8 @@ function localQualityIssues() {
     tableRowGroups(text).forEach((table, index) => {
       const columns = table[0]?.split('|').filter(Boolean).length || 0;
       if (columns > 5) issues.push({ id: `table-column-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章有表格超过5列，必须按指标拆分` });
-      if (table.length > 12) issues.push({ id: `table-row-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章有表格超过10行数据，必须按功能或模块拆分` });
+      const limit=hasChapterRole(chapter,'hardware')||hasChapterRole(chapter,'test')?8:10;
+      if (table.length > limit+2) issues.push({ id: `table-row-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章第${index+1}张表超过${limit}行数据，按功能归并同类输入，保留独立条件和真实观测记录` });
     });
   });
   duplicateVisualIssues().forEach((message, index) => issues.push({ id: `duplicate-visual-${index}`, severity: 'blocking', chapterId: message.match(/第(\d+)章/)?.[1] || '', message }));
@@ -4676,7 +4772,7 @@ function localQualityIssues() {
   (project.paper.artifacts || []).filter(item => item.type === 'flowchart').forEach(item => {
     const text = String(chapters[item.chapterId]?.content || '');
     const block = artifactInstructionBlock(text, item);
-    mermaidFlowIssues(block, item.title).forEach((message, index) => issues.push({ id: `flow-${item.id}-${index}`, severity: 'blocking', chapterId: item.chapterId, message }));
+    [...mermaidFlowIssues(block, item.title),...(Prompts.branchProblems?.(block,item,text)||[])].forEach((message, index) => issues.push({ id: `flow-${item.id}-${index}`, severity: 'blocking', chapterId: item.chapterId, message }));
   });
   (project.paper.artifacts || []).filter(item => item.type === 'timing').forEach(item => {
     const text = String(chapters[item.chapterId]?.content || '');
@@ -4698,12 +4794,14 @@ function localQualityIssues() {
   });
   const testChapter = findRoleChapter(outline,'test');
   const conclusion=findRoleChapter(outline,'conclusion');
+  const observation=conclusion && Prompts.recordConflict?.(project.paper.materials?.testInfo,chapters[conclusion.id]?.content);
+  if(observation)issues.push({id:'conclusion-records',severity:'blocking',chapterId:conclusion.id,message:observation});
   if(conclusion && !Prompts.hasTestRecords(project.paper.materials?.testInfo) && Prompts.unsupportedTestClaim(chapters[conclusion.id]?.content))
     issues.push({id:'conclusion-evidence',severity:'blocking',chapterId:conclusion.id,message:'结论引用了未提供的实测结果，请按实际资料说明设计范围与验证方法'});
   if (testChapter) {
     const text = String(chapters[testChapter.id]?.content || '');
     (Prompts.testContextIssues?.(project,testChapter,text) || []).forEach((message,index)=>
-      issues.push({id:'test-conditions-'+index,chapterId:testChapter.id,severity:'warning',message}));
+      issues.push({id:'test-conditions-'+index,chapterId:testChapter.id,severity:/设置状态下的消音|预期响应表内|操作记录中有|取消修改后若通过输出|同一小节既有单路|阈值变更试验|单点操作不能验证|独立通道测试时|验证静音清除|不同测试表重复|测试正文复述软件章/.test(message)?'blocking':'warning',message}));
     if (!/^\s*\|.*\|\s*$/m.test(text)) issues.push({ id: 'test-table', severity: 'blocking', chapterId: testChapter.id, message: '测试章节缺少功能验证表' });
     if (!Prompts.hasTestRecords(project.paper.materials?.testInfo) && Prompts.unsupportedTestClaim(text)) {
       issues.push({ id: 'test-data', severity: 'blocking', chapterId: testChapter.id, message: '未提供实测依据，请按功能写操作、预期响应及判定标准，删除无依据的测量结论' });
@@ -4750,7 +4848,7 @@ function localQualityIssues() {
   if (keywordsCn.length && (keywordsCn.length < 3 || keywordsCn.length > 5 || keywordsEn.length !== keywordsCn.length)) issues.push({ id: 'keywords-pairing', severity: 'blocking', chapterId: '', message: '中英文关键词应各3至5个，并保持数量和顺序对应' });
   frontMatterPolicyIssues(frontMatterSnapshot()).forEach((message, index) =>
     issues.push({ id: `abstract-policy-${index}`, severity: 'blocking', chapterId: '', message }));
-  if (/时光荏苒|光阴似箭|白驹过隙|感谢[^，。]{0,8}(?:老师|同学|家人)[^，。]{0,8}[A-Za-z\u4e00-\u9fa5]{2,4}(?:老师|同学)?/.test(project.paper.acknowledgment || '')) issues.push({ id: 'acknowledgment', severity: 'warning', chapterId: '', message: '致谢存在模板化开头或疑似人名' });
+  if (/时光荏苒|光阴似箭|白驹过隙|(?:感谢|感激)(?:我的|本人的)?(?:导师|指导教师)?[王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹曾彭萧肖田董袁潘于蒋蔡余杜叶程苏魏吕丁沈任姚卢傅钟姜崔谭邱陆汪范金石廖贾夏韦付方白邹孟熊秦邵江尹薛闫段雷侯龙史陶黎贺顾毛郝龚][\u4e00-\u9fa5]{1,2}(?:教授|老师|同学)/.test(project.paper.acknowledgment || '')) issues.push({ id: 'acknowledgment', severity: 'warning', chapterId: '', message: '致谢存在模板化开头或疑似人名' });
   return uniqueQualityIssues(issues);
 }
 
@@ -4810,20 +4908,44 @@ function frontMatterSnapshot() {
   };
 }
 
-async function repairFrontMatterIssues(problems, signal) {
+async function repairFrontMatterIssues(problems, signal,{verifyAudit=false}={}) {
   const before = frontMatterSnapshot();
   const beforeIssues = frontMatterPolicyIssues(before);
+  const translate=Boolean(Prompts.frontLanguageIssues?.(before,project.paper.factSheet)?.length);
+  const shorten=String(before.abstractCn||'').replace(/\s/g,'').length>500;
+  // Reconstruct from the facts instead of echoing both overlength abstracts.
+  const englishJob=Prompts.englishAbstractJob?.(before,problems);
+  if(englishJob){
+    const label='分段精简英文摘要';
+    const raw=await callAi(englishJob.messages,{task:'condense',schema:AI_SCHEMAS.condense,jsonMode:true,reasoning:false,signal,maxTokens:1700,requestLabel:label});
+    const reply=await parseAiJson(raw,{signal,requestLabel:label,maxTokens:1700});
+    const text=Prompts.assembleEnglishAbstract(englishJob,reply);
+    if(!text)return false;
+    const after={...before,abstractEn:Prompts.prepareManuscriptProse(text,{paragraphs:false})};
+    const afterIssues=frontMatterPolicyIssues(after);
+    if(!Prompts.canUseFrontMatterRevision(before,after,beforeIssues,afterIssues))return false;
+    project.paper.abstractEn=after.abstractEn;
+    project.paper.quality.abstractPolicyIssues=afterIssues;
+    return true;
+  }
+  const existing=shorten ? {
+    titleEn:before.titleEn, keywords:before.keywords,keywordsEn:before.keywordsEn,acknowledgment:before.acknowledgment,
+    keyPoints:before.abstractCn.split(/[。；\n]+/).map(sentence=>sentence.trim()).filter(Boolean),
+  } : before;
+  const editBrief=shorten?'本次需重新概括。keyPoints是取材清单，选取主线归纳，禁止逐条翻译或照抄。中文首段两句，第二段三句，第三段两句，合计约350个汉字。核对长度再独立写出对应的简明英文摘要，约180词。': '';
   const raw = await callAi([
-    { role: 'system', content: Prompts.abstractRepairGuide+'你是本科论文前置内容修复编辑。保持JSON字段完整。中文摘要严格300至500字并分2至3个自然段，只概述研究目的、总体方法、主要功能、验证方式和结论，不展开器件、接线、程序或调试细节；不得出现具体型号、引脚和带单位数据。英文摘要与中文摘要含义一致。英文题目准确，中英文关键词各3至5个且顺序对应。致谢不出现人名、学校名、单位名或模板化开头。只返回JSON。' },
-    { role: 'user', content: JSON.stringify({ title: project.title, problems, testInfo:project.paper.materials?.testInfo || '无测试记录', existing: before }, null, 2) },
-  ], { reasoning: false, maxTokens: 5200, jsonMode: true, signal, requestLabel: '自动修复摘要与关键词', timeoutMs: 100000 });
-  const result = await parseAiJson(raw, { signal, requestLabel: '摘要与关键词修复', maxTokens: 5200 });
+    { role: 'system', content: Prompts.abstractRepairGuide+editBrief+'优先解决problems所指的范围或事实矛盾，不能因为摘要格式合格而保留错误。依据confirmedFacts写明实际解决的问题和功能边界，排除没有对应设计措施的背景主张。中英文同步修订，清晰区分运行条件与解决的问题。你是本科论文前置内容修复编辑。保持JSON字段完整。中文摘要严格300至500字并分2至3个自然段，只概述研究目的、总体方法、主要功能、验证方式和结论，不展开器件、接线、程序或调试细节；不得出现具体型号、引脚和带单位数据。英文摘要与中文摘要含义一致。英文题目准确，中英文关键词各3至5个且顺序对应。致谢不出现人名、学校名、单位名或模板化开头。只返回JSON。' },
+    { role: 'user', content: JSON.stringify({ title: project.title, problems, confirmedFacts:Prompts.factsForWriting?.(project.paper.factSheet), compression:Prompts.frontRepairPlan?.(before,problems), testInfo:project.paper.materials?.testInfo || '', existing }, null, 2) },
+  ], { reasoning: shorten || translate, maxTokens: 5200, jsonMode: true, signal, requestLabel: '自动修复摘要与关键词', timeoutMs: shorten||translate?240000:100000 });
+  const parsed = await parseAiJson(raw, { signal, requestLabel: '摘要与关键词修复', maxTokens: 5200 });
+  const result=Prompts.prepareFrontMatter?.(parsed) ?? parsed;
   const after = {
     titleEn: String(result.titleEn || '').trim(), abstractCn: String(result.abstractCn || '').trim(), abstractEn: String(result.abstractEn || '').trim(),
     keywords: String(result.keywords || '').trim(), keywordsEn: formatEnglishKeywords(result.keywordsEn), acknowledgment: String(result.acknowledgment || '').trim(),
   };
   const afterIssues=frontMatterPolicyIssues(after);
-  if (!Prompts.canUseFrontMatterRevision(before,after,beforeIssues,afterIssues)) return false;
+  const addressesAudit=verifyAudit && !afterIssues.length && Object.keys(after).some(key=>after[key]!==before[key]);
+  if (!addressesAudit && !Prompts.canUseFrontMatterRevision(before,after,beforeIssues,afterIssues)) return false;
   Object.assign(project.paper, after);
   project.paper.quality.abstractPolicyIssues=afterIssues;
   return true;
@@ -4835,14 +4957,14 @@ async function repairChapterBlockingIssues(chapter, problems, signal) {
   const before = saved.content;
   const beforeCount = localQualityIssues().filter(issue => issue.severity === 'blocking' && issue.chapterId === chapter.id).length;
   const referenceSnapshot = hasChapterRole(chapter, 'introduction') ? { records: clone(project.paper.referenceRecords || []), text: project.paper.materials.referencesText } : null;
-  const usePatch = isKimiWorkflow() || (resolveAiProfile(paperApiConfig()).id === 'deepseek' && problems.length <= 3);
+  const usePatch = isKimiWorkflow() || (resolveAiProfile(paperApiConfig()).id === 'deepseek' && (problems.length <= 3 || (problems.length<=8 && problems.every(msg=>/选型|候选|芯片|输入电平|对比表|器件本体|模块|开发板|针数|控制器|控制端/.test(msg)))));
   const budget = Prompts.proseBudget?.(chapter,project.paper.artifacts) || {gap:80,instruction:''};
   const raw = usePatch ? await requestKimiChapterRepair(chapter, before, [...problems,budget.instruction], signal) : await callAi([
     {
       role: 'system',
       content: `你是单片机本科论文重点问题修复编辑。只修复problems列出的重点问题，保持本章全部有效正文、目录标题顺序、确认器件、引脚和功能不变，输出修复后的完整本章正文，不输出章标题、解释或评价。
 
-${budget.instruction}必须执行：去除重复，保留真实限制、未通过项目和故障记录。无测试记录时不声称实测通过；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，按篇幅合理分段，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于${budget.gap}字的实质分析段落；artifacts中的每张图按figureNumber在图前正文中恰好引用一次“如图x-x所示”，每张表按tableNumber在表前正文中恰好引用一次“如表x-x所示”，每个公式按formulaNumber在公式前正文中恰好引用一次“如式（x-x）所示”。首次引出后可以再次分析同一图表，每次都写明实际编号，如“图X-X中”“由表X-X可知”。禁用“该图”“该表”“上图”“下表”等模糊指代。器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、最多9个节点和2个判断节点；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
+${budget.instruction}必须执行：去除重复，保留真实限制、未通过项目和故障记录。无测试记录时不声称实测通过；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，按篇幅合理分段，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于${budget.gap}字的实质分析段落；${Prompts.visualReferenceStyle}器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、通常不超过9个节点和2个判断，两个独立输入的有效性分支可用10个节点，主程序若仅负责循环调度可把分支放在子流程图中；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
     },
     { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, responsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), problems, testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id), references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], existingChapter: before }, null, 2) },
   ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, '修复重点问题'), timeoutMs: 150000 });
@@ -4872,11 +4994,21 @@ ${budget.instruction}必须执行：去除重复，保留真实限制、未通�
   return changed;
 }
 
+function needsTargetedRepair(issue){
+  if(issue.pendingFinalVerification || issue.verificationReminder)return false;
+  if(issue.repairable && issue.chapterId && issue.type==='repeated-leads' && issue.source!=='ai')return true;
+  // Factual scope errors can be labelled as wording by the reviewer. They
+  // need bilingual revision even when all six front matter fields are valid.
+  return issue.severity==='blocking' || (issue.source==='ai' && !issue.chapterId &&
+    /摘要|英文题目|英文标题|关键词|abstract|keyword/i.test([issue.type,issue.message].join(' ')) &&
+    /不符|矛盾|未(?:涉及|设计|解决|配置)|范围|扩大|夸大|直译|不一致|无依据|不支持|不准确|未出现|不存在|未设置|不能|并未|未包含|没有|误译|不稳定|误写|误述|未说明|不对应|译法/.test(issue.message));
+}
+
 async function autoRepairImportantQuality(signal, { maxPasses = 2 } = {}) {
   let changedAny = false;
   for (let pass = 0; pass < maxPasses; pass += 1) {
     const quality = runLocalQuality({ publish: false });
-    const blockers = quality.issues.filter(issue => issue.severity === 'blocking');
+    const blockers = quality.issues.filter(needsTargetedRepair);
     if (!blockers.length) break;
     const generation = project.paper.generation;
     generation.phase = 'quality';
@@ -4889,9 +5021,9 @@ async function autoRepairImportantQuality(signal, { maxPasses = 2 } = {}) {
       await expandBodyIfNeeded(signal);
       changedThisPass ||= totalBodyChars() > beforeChars;
     }
-    const frontProblems = blockers.filter(issue => !issue.chapterId && /摘要|关键词|英文论文题目|致谢|abstract|keyword|acknowledg/i.test([issue.type,issue.message].join(' ')));
+    const frontProblems = blockers.filter(issue => !issue.chapterId && /摘要|关键词|英文(?:论文)?(?:题目|标题)|致谢|abstract|keyword|acknowledg/i.test([issue.type,issue.message].join(' ')));
     if (frontProblems.length) {
-      const frontChanged = await repairFrontMatterIssues(frontProblems.map(item => item.message), signal);
+      const frontChanged = await repairFrontMatterIssues(frontProblems.map(item => item.message), signal,{verifyAudit:frontProblems.some(item=>item.source==='ai')});
       changedThisPass ||= frontChanged;
       if (frontChanged) {
         (project.paper.quality.aiIssues || []).forEach(issue => {
@@ -4904,12 +5036,19 @@ async function autoRepairImportantQuality(signal, { maxPasses = 2 } = {}) {
       const chapter = project.paper.outline.find(item => item.id === chapterId);
       if (!chapter) continue;
       const problems = blockers.filter(issue => issue.chapterId === chapterId).map(item => item.message);
-      const chapterChanged = await repairChapterBlockingIssues(chapter, problems, signal);
-      changedThisPass ||= chapterChanged;
+      try {
+        const chapterChanged = await repairChapterBlockingIssues(chapter, problems, signal);
+        changedThisPass ||= chapterChanged;
+      } catch(error) {
+        // An ambiguous textual match in one chapter must not cancel repairs
+        // for later chapters. Its original finding stays in the quality log.
+        if(signal.aborted || error?.code!=='INVALID_PATCH')throw error;
+        generation.message='局部文字无法唯一定位，保留原段并继续检查其他章节';
+      }
       await saveGenerationCheckpoint();
     }
     changedAny ||= changedThisPass;
-    const remaining = runLocalQuality({ publish: false }).issues.filter(issue => issue.severity === 'blocking').length;
+    const remaining = runLocalQuality({ publish: false }).issues.filter(needsTargetedRepair).length;
     if (!changedThisPass || remaining >= blockers.length) break;
   }
   return changedAny;
@@ -4946,7 +5085,109 @@ function renderQuality(quality = currentQualityReport()) {
     : '<p class="quality-pass"><span aria-hidden="true">✓</span> 论文最终检查通过</p>';
 }
 
-async function generatePaper() {
+function canReviewCurrentDraft(){
+  const paper=project?.paper;
+  return Boolean(paper?.outline?.length && paper.factSheet?.confirmedAt &&
+    paper.outline.every(chapter=>!chapterNeedsGeneration(chapter) && paper.chapters[chapter.id]?.status==='complete'));
+}
+
+async function reviewRepeatedProse(signal) {
+  if(resolveAiProfile(paperApiConfig()).id!=='deepseek')return;
+  const paper=project.paper;
+  const first=paper.artifacts.find(a=>a.tableNumber);
+  const limit=Math.ceil(desiredBodyChars()*1.10);
+  const excess=totalBodyChars()-limit;
+  const priority=excess>0 ? paper.outline.filter(c=>!hasChapterRole(c,'test')).map(chapter=>({
+    chapter,extra:countBodyChars(paper.chapters[chapter.id]?.content||'')-(chapter.targetCharacters||Infinity)
+  })).filter(c=>c.extra>180).sort((a,b)=>b.extra-a.extra).slice(0,3) : [];
+  let remainingRequests=12;
+  shorten: for(const {chapter} of priority){
+    if(totalBodyChars()<=limit || !remainingRequests)break;
+    const saved=paper.chapters[chapter.id], source=saved.content;
+    const floor=Math.max(countBodyChars(source)*.82,chapter.targetCharacters*.94);
+    const targets=expansionParagraphs(source,Math.min(21,6+Math.ceil((totalBodyChars()-limit)/36)));
+    // Small jobs keep the editor from restating entire sections. Process the
+    // last group first so previous groups keep their original string offsets.
+    const groups=[];
+    for(let i=0;i<targets.length;i+=3)groups.push(targets.slice(i,i+3));
+    let expected=source;
+    for(const [i,batch] of groups.reverse().entries()){
+      if(signal.aborted)throw signal.reason;
+      if(!remainingRequests || totalBodyChars()<=limit-90)break shorten;
+      if(saved.content!==expected||countBodyChars(expected)<=floor)break;
+      const label=chapterProgressLabel(chapter,'精简重复说明 '+(i+1)+'/'+groups.length);
+      paper.generation.activeRequestLabel=label;
+      await saveGenerationCheckpoint();
+      const before=expected;
+      remainingRequests--;
+      try{
+        const raw=await callAi(proseReviewMessages(project.title,batch),{
+          task:'condense',schema:AI_SCHEMAS.condense,jsonMode:true,reasoning:false,signal,maxTokens:2200,requestLabel:label,
+        });
+        const edits=resolveParagraphEdits(batch,JSON.parse(raw).summaries);
+        let after=before;
+        for(const target of [...batch].reverse()){
+          if(totalBodyChars()-countBodyChars(before)+countBodyChars(after)<=limit-90)break;
+          const next=applyProseReview(after,[target],edits);
+          if(countBodyChars(next)>=floor)after=next;
+        }
+        if(after===before||saved.content!==before||lostPlannedItems(chapter.id,before,after,paper.artifacts).length)continue;
+        saved.content=expected=after;
+        saved.updatedAt=nowIso();
+      }catch(error){
+        if(signal.aborted || error?.name==='AbortError')throw error;
+        paper.generation.message='已保留原段，继续检查正文';
+        break shorten;
+      }
+    }
+  }
+  for(const chapter of paper.outline){
+    if(signal.aborted)throw signal.reason;
+    const saved=paper.chapters[chapter.id];
+    const before=saved?.content;
+    if(!before)continue;
+    const artifacts=paper.artifacts.filter(a=>a.chapterId===chapter.id);
+    const targets=repeatedSentences(before,artifacts);
+    if(!targets.length)continue;
+    const table=first?.chapterId===chapter.id?'表'+first.tableNumber:'';
+    const label=chapterProgressLabel(chapter,'优化重复句式');
+    paper.generation.activeRequestLabel=label;
+    paper.generation.message='只调整重复句子，保留技术参数、图表和引用';
+    await saveGenerationCheckpoint();
+    try{
+      const raw=await callAi(proseReviewMessages(project.title,targets,table), {
+        task:'patch',schema:AI_SCHEMAS.patch,jsonMode:true,reasoning:targets.length>=5,signal,maxTokens:6500,requestLabel:label,
+      });
+      const candidate=applyProseReview(before,targets,JSON.parse(raw).patches,table);
+      if(candidate===before || saved.content!==before || countBodyChars(candidate)<countBodyChars(before)*.85)continue;
+      const after=normalizeOtherChapterReferences(candidate,chapter.id,paper.artifacts);
+      if(lostPlannedItems(chapter.id,before,after,artifacts).length)continue;
+      saved.content=after;
+      saved.updatedAt=nowIso();
+    }catch(error){
+      if(signal.aborted || error?.name==='AbortError')throw error;
+      // An optional style pass must not prevent technical review or download.
+      paper.generation.message='已保留原句，继续检查技术内容';
+    }
+  }
+}
+
+// Keep the original outline and every code/table block during a recheck.
+// Refresh the local guidance associated with each existing diagram, without
+// adding new visuals or renumbering the saved draft.
+function refreshReviewGuides(){
+  const paper=project.paper;
+  const plan=mergeRequiredArtifacts(paper.outline);
+  for(const stored of paper.artifacts||[]){
+    if(!['flowchart','test-table','timing'].includes(stored.type))continue;
+    const match=plan.find(a=>a.type===stored.type && a.chapterId===stored.chapterId && a.title===stored.title);
+    if(!match)continue;
+    stored.branchGuide=match.branchGuide || '';
+    stored.instruction=match.instruction;
+  }
+}
+
+async function generatePaper(reviewOnly = false) {
   if (materialImportTasks.size) return toast('资料正在读取，请等待完成后再生成论文', 'info');
   if (requestController) return toast('当前还有任务正在运行', 'info');
   const preflight = preflightPaperGeneration();
@@ -4961,7 +5202,11 @@ async function generatePaper() {
   }
   const generation = project.paper.generation;
   const previousStatus = generation.status;
-  if (generation.status === 'completed') {
+  const resumeReview=Boolean(generation.reviewOnly && ['paused','failed'].includes(previousStatus));
+  reviewOnly = reviewOnly===true || resumeReview;
+  if(reviewOnly && !canReviewCurrentDraft())return toast('资料或章节已变化，请按当前资料更新论文','info');
+  if(reviewOnly && previousStatus === 'completed')preservePaperDraft();
+  if (!reviewOnly && generation.status === 'completed') {
     if (!confirm('重新生成会按当前资料重写全部章节，原稿仍会保留到新章节分别完成。确定继续吗？')) return;
     preservePaperDraft();
     Object.values(project.paper.chapters).forEach(chapter => { if (chapter?.content) chapter.status = 'stale'; });
@@ -4977,67 +5222,101 @@ async function generatePaper() {
   generationApiConfig = clone(loadApiSettings());
   generation.writingProfile = resolveAiProfile(generationApiConfig).id;
   generation.status = 'running';
-  generation.phase = 'planning';
+  generation.reviewOnly = reviewOnly;
+  generation.phase = reviewOnly ? 'extras' : 'planning';
   if (['idle', 'completed', 'stale'].includes(previousStatus) || !generation.startedAt) {
     generation.startedAt = nowIso();
-    generation.completedChapterIds = [];
+    generation.completedChapterIds = reviewOnly ? project.paper.outline.map(ch=>ch.id) : [];
     generation.auditCompleted = false;
   }
   generation.updatedAt = nowIso();
   generation.completedAt = '';
   generation.lastError = '';
   generation.inputRevision = project.factRevision;
-  generation.message = '正在根据目标字数、器件和功能规划论文结构';
+  generation.message = reviewOnly ? '正在复核当前稿，不重新生成全部章节' : '正在根据目标字数、器件和功能规划论文结构';
   project.paper.quality = freshQuality();
   startGenerationClock();
   try {
     await saveGenerationCheckpoint();
-    // Import already handles OCR. Unconfirmed or incomplete text is advisory only.
-    if (project.paper.materials.useReferencesInPaper !== false && !project.paper.materials.referencesText.trim()) {
-      generation.phase = 'references';
-      generation.activeRequestLabel = '自动匹配参考文献';
-      generation.message = `正在从${REFERENCE_LIBRARY_META.count}篇文献中筛选与题目相关的参考文献`;
+    if(reviewOnly){
+      refreshReviewGuides();
+      const front=Prompts.prepareFrontMatter(frontMatterSnapshot());
+      Object.assign(project.paper,front,{keywordsEn:formatEnglishKeywords(front.keywordsEn)});
+      project.paper.quality.abstractPolicyIssues=frontMatterPolicyIssues(front);
+    }else{
+      // Import already handles OCR. Unconfirmed or incomplete text is advisory only.
+      if (project.paper.materials.useReferencesInPaper !== false && !project.paper.materials.referencesText.trim()) {
+        generation.phase = 'references';
+        generation.activeRequestLabel = '自动匹配参考文献';
+        generation.message = `正在从${REFERENCE_LIBRARY_META.count}篇文献中筛选与题目相关的参考文献`;
+        await saveGenerationCheckpoint();
+        await recommendReferences({ automatic: true, signal: requestController.signal });
+      }
+      prepareReferenceRecords();
+      await prepareWritingBrief(requestController.signal);
+      if (requestController.signal.aborted) throw requestController.signal.reason;
+      await assignStructure(project.paper,project.title);
+      showStructureChoice();
       await saveGenerationCheckpoint();
-      await recommendReferences({ automatic: true, signal: requestController.signal });
-    }
-    prepareReferenceRecords();
-    await prepareWritingBrief(requestController.signal);
-    if (requestController.signal.aborted) throw requestController.signal.reason;
-    await assignStructure(project.paper,project.title);
-    showStructureChoice();
-    await saveGenerationCheckpoint();
-    await planOutlineForPaper(requestController.signal, { force: previousStatus === 'completed' });
-    const artifactErrors = prepareGenerationArtifacts();
-    // Replace provisional checks with findings from the actual outline.
-    project.paper.preflight.warnings = [
-      ...preflight.warnings.filter(issue => issue.step !== 'generate'),
-      ...artifactErrors.map(message => ({ step: 'generate', message })),
-    ];
-    generation.phase = 'chapters';
-    generation.activeRequestLabel = '准备分章写作';
-    generation.message = '论文结构和图表要求已建立，正在按规划篇幅逐章生成';
-    await saveGenerationCheckpoint();
-    // 先完成正文设计与验证，最后让绪论按实际章节回填结构与研究内容。
-    const writingOrder = [...project.paper.outline].sort((a,b)=>Number(hasChapterRole(a,'introduction'))-Number(hasChapterRole(b,'introduction')));
-    for (const chapter of writingOrder) {
-      if (requestController.signal.aborted) throw requestController.signal.reason || new DOMException('已暂停', 'AbortError');
-      if (!chapterNeedsGeneration(chapter)) continue;
-      await generateOneChapter(chapter, requestController.signal);
-    }
-    try {
-      await expandBodyIfNeeded(requestController.signal);
-    } catch (error) {
-      if (requestController.signal.aborted) throw error;
-      project.paper.quality.aiIssues = [
-        ...(project.paper.quality.aiIssues || []),
-        { id: makeId('body-expansion-warning'), severity: 'warning', type: 'body-length', chapterId: '', message: '正文补写请求未完成，已保留当前章节：' + (error.message || 'API请求失败'), source: 'system' },
+      await planOutlineForPaper(requestController.signal, { force: previousStatus === 'completed' });
+      const artifactErrors = prepareGenerationArtifacts();
+      // Replace provisional checks with findings from the actual outline.
+      project.paper.preflight.warnings = [
+        ...preflight.warnings.filter(issue => issue.step !== 'generate'),
+        ...artifactErrors.map(message => ({ step: 'generate', message })),
       ];
-      generation.message = '章节正文已保存，字数补写请求未完成，继续进行摘要和检查';
+      generation.phase = 'chapters';
+      generation.activeRequestLabel = '准备分章写作';
+      generation.message = '论文结构和图表要求已建立，正在按规划篇幅逐章生成';
       await saveGenerationCheckpoint();
+      // 先完成正文设计与验证，最后让绪论按实际章节回填结构与研究内容。
+      const writingOrder = [...project.paper.outline].sort((a,b)=>Number(hasChapterRole(a,'introduction'))-Number(hasChapterRole(b,'introduction')));
+      for (const chapter of writingOrder) {
+        if (requestController.signal.aborted) throw requestController.signal.reason || new DOMException('已暂停', 'AbortError');
+        if (!chapterNeedsGeneration(chapter)) continue;
+        await generateOneChapter(chapter, requestController.signal);
+      }
+      try {
+        await expandBodyIfNeeded(requestController.signal);
+      } catch (error) {
+        if (requestController.signal.aborted) throw error;
+        project.paper.quality.aiIssues = [
+          ...(project.paper.quality.aiIssues || []),
+          { id: makeId('body-expansion-warning'), severity: 'warning', type: 'body-length', chapterId: '', message: '正文补写请求未完成，已保留当前章节：' + (error.message || 'API请求失败'), source: 'system' },
+        ];
+        generation.message = '章节正文已保存，字数补写请求未完成，继续进行摘要和检查';
+        await saveGenerationCheckpoint();
+      }
+      await generateExtras(requestController.signal);
     }
-    await generateExtras(requestController.signal);
     synchronizeReferenceOrder();
     synchronizeAllArtifactPresentation();
+    // A validated Chinese abstract does not need another whole-paper audit
+    // merely because the translation was too long. Fix that before the audit.
+    const frontIssues=frontMatterPolicyIssues(frontMatterSnapshot());
+    if(Prompts.englishAbstractJob?.(frontMatterSnapshot(),frontIssues)){
+      generation.phase='extras';
+      generation.activeRequestLabel='分段精简英文摘要';
+      await saveGenerationCheckpoint();
+      try{
+        if(await repairFrontMatterIssues(frontIssues,requestController.signal))await saveGenerationCheckpoint();
+      }catch(error){
+        if(requestController.signal.aborted||error?.name==='AbortError')throw error;
+        generation.message='保留原摘要，继续检查论文';
+      }
+    }
+    if(reviewOnly && localQualityIssues().some(i=>i.chapterId && needsTargetedRepair(i))){
+      // Only use problems reproduced from the imported draft. Previous AI
+      // patches are never trusted as commands or modifications.
+      try{
+        await autoRepairImportantQuality(requestController.signal,{maxPasses:1});
+        synchronizeAllArtifactPresentation();
+      }catch(error){
+        if(requestController.signal.aborted || error?.name==='AbortError')throw error;
+        generation.message='保留当前章节，继续全文复核';
+      }
+    }
+    await reviewRepeatedProse(requestController.signal);
     await runFinalAudit(requestController.signal, { allowRepairs: true, publishAsFinal: false });
     synchronizeReferenceOrder();
     synchronizeAllArtifactPresentation();
@@ -5060,16 +5339,18 @@ async function generatePaper() {
     }
     synchronizeReferenceOrder();
     synchronizeAllArtifactPresentation();
-    await runFinalAudit(requestController.signal, { allowRepairs: false, publishAsFinal: true });
-    const finalBlockingIssues = runLocalQuality({ publish: false }).issues.filter(item => item.severity === 'blocking');
-    if (finalBlockingIssues.length) {
+    // The first recheck may reveal a precise correction in another chapter.
+    // Apply it against its reviewed snapshot, then verify the changed text.
+    const recheck = await runFinalAudit(requestController.signal, { allowRepairs: true, publishAsFinal: true });
+    const finalBlockingIssues = runLocalQuality({ publish: false }).issues.filter(needsTargetedRepair);
+    if (recheck.repaired || finalBlockingIssues.length) {
       try {
         generation.phase = 'quality';
         generation.activeRequestLabel = '修复终稿遗留问题';
-        generation.message = `终稿复检仍有${finalBlockingIssues.length}项重点问题，正在进行最后一轮针对性修复`;
+        generation.message = !finalBlockingIssues.length ? "正在复核刚修正的正文与图表" : `终稿复检仍有${finalBlockingIssues.length}项重点问题，正在进行最后一轮针对性修复`;
         await saveGenerationCheckpoint();
-        const finalChanged = await autoRepairImportantQuality(requestController.signal, { maxPasses: 1 });
-        if (finalChanged) {
+        const finalChanged = finalBlockingIssues.length && await autoRepairImportantQuality(requestController.signal, { maxPasses: 1 });
+        if (recheck.repaired || finalChanged) {
           synchronizeReferenceOrder();
           synchronizeAllArtifactPresentation();
           await runFinalAudit(requestController.signal, { allowRepairs: false, publishAsFinal: true });
@@ -5086,6 +5367,7 @@ async function generatePaper() {
     synchronizeAllArtifactPresentation();
     runLocalQuality();
     generation.status = 'completed';
+    generation.reviewOnly = false;
     generation.phase = 'export';
     generation.percent = 100;
     generation.currentChapterId = '';
@@ -5160,12 +5442,13 @@ async function exportPaper(options = {}) {
     const figures=[];
     const front={};
     for(const [key,label] of Object.entries({titleEn:'英文题目',abstractCn:'中文摘要',abstractEn:'英文摘要',keywords:'中文关键词',keywordsEn:'英文关键词',acknowledgment:'致谢'})){
-      front[key]=cleanDeliveryText(paper[key]);
+      front[key]=cleanDeliveryText((Prompts.prepareFrontMatter(paper))[key]);
       if(!front[key])checks.push(label+'缺失');
       else if(front[key]!==String(paper[key]).replace(/\r\n?/g,'\n').trim())checks.push(label+'已清理编辑内容，请核对');
     }
     for(const chapter of chapters){
-      const clean=cleanDeliveryText(chapter.content);
+      const aligned=Prompts.alignVerificationText(paper,paper.outline.find(c=>c.id===chapter.id)||chapter,chapter.content);
+      const clean=cleanDeliveryText(normalizeOtherChapterReferences(Prompts.prepareManuscriptProse(aligned),chapter.id,artifacts));
       if(!clean)checks.push('第'+chapter.id+'章没有可导出的正文');
       else {
         if(clean!==chapter.content)checks.push('第'+chapter.id+'章已清理编辑内容，请核对');
@@ -5183,7 +5466,7 @@ async function exportPaper(options = {}) {
     const images = await paperImages({...draft, paper:{...paper, artifacts}});
     if (project !== sourceProject) return false;
     const blob = await globalThis.PaperDocx.buildPaperDocx({
-      images, wps: true, layout, artifacts, onFigureTask: task=>figures.push(task),
+      images, wps: true, layout, artifacts, keepShortSummary:!(options.previous ? paper.layout : project.paper.layout), onFigureTask: task=>figures.push(task),
       title, ...front,
       chapters, references,
     });
@@ -5352,7 +5635,8 @@ function bindEvents() {
   $('mapping-form').addEventListener('submit', addMapping);
   $('btn-layout-download').addEventListener('click', () => exportPaper());
   $('btn-confirm-pins').addEventListener('click', confirmPins);
-  $('btn-start-generation').addEventListener('click', generatePaper);
+  $('btn-start-generation').addEventListener('click', () => generatePaper());
+  $('btn-review-current').addEventListener('click', () => generatePaper(true));
   $('btn-pause-generation').addEventListener('click', pauseGeneration);
   $('btn-download-draft').addEventListener('click', () => exportPaper());
   $('btn-download-previous').addEventListener('click', () => exportPaper({previous:true}));

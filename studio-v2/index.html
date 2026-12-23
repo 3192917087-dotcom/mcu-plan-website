@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#102158">
   <title>雄鸡工作室｜单片机方案与论文</title>
   <link rel="icon" href="studio-mark.svg">
-  <link rel="stylesheet" href="styles.css?v=20261223-10">
+  <link rel="stylesheet" href="styles.css?v=20261223-30">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
   <link rel="stylesheet" href="intake.css?v=20261217-3">
   <link rel="stylesheet" href="paper-layout.css?v=20261222-3">
@@ -437,6 +437,7 @@
               <div class="generation-actions">
                 <button class="button button-secondary" id="btn-download-previous" type="button" hidden>下载上一稿</button>
                 <button class="button button-secondary" id="btn-download-draft" type="button" disabled>下载当前稿</button>
+                <button class="button button-secondary" id="btn-review-current" type="button" title="调用当前模型检查并优化已生成的论文，保留上一稿，完成后下载 Word" hidden>AI 复核当前稿</button>
                 <button class="button button-quiet" id="btn-pause-generation" type="button" hidden>暂停</button>
                 <button class="button button-primary button-large" id="btn-start-generation" type="button">开始生成论文</button>
               </div>
@@ -517,7 +518,7 @@
   <script src="vendor/pdf.min.js"></script>
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
-  <script src="docx-export.js?v=20261223-10"></script>
-  <script type="module" src="app.js?v=20261223-10"></script>
+  <script src="docx-export.js?v=20261223-30"></script>
+  <script type="module" src="app.js?v=20261223-30"></script>
 </body>
 </html>

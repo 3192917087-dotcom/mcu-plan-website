@@ -1,4 +1,4 @@
-import { devicePlanGroups } from './paper-preflight.js?v=20261222-3';
+import { devicePlanGroups } from './paper-preflight.js?v=20261223-30';
 import { isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261222-3';
 

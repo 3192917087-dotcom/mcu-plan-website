@@ -23,6 +23,19 @@ for(const block of [
 ])vm.runInContext(block,context);
 
 assert.equal(context.countBodyChars('1.1 测试标题\n正文 LED 2026[1]。\n【非正文·插图位置：图1-1 测试图】\n【非正文结束】\n图1-1 测试图\n| 条件 | 预期 |\nU = R × I （1-2）'),4);
+// An analytical paragraph can start with a chapter or visual number.
+for(const body of [
+  '图3-2中，信号跨过光耦后送到计数器。',
+  '图3-2 中的三条线分别连接电源、地和信号。',
+  '表5-4列出了报警器静音后应保留的状态。',
+  '表5-4 中的判据使用两种输入条件',
+  '第4章为软件设计，第5章为测试。',
+  '第五章讨论越过阈值后的操作。',
+]){
+  assert.equal(context.countBodyChars(body),context.countBodyChars('在'+body)-1,body);
+}
+assert.equal(context.countBodyChars('第1章 绪论\n第一章绪论\n表 2 — 1 选型比较\n图 3．2　驱动电路\n图3-1：时序图\n| 输入 | 测试数据 |'),0);
+assert.equal(context.countBodyChars('图3-2 温度显示电路\n图3-2中的显示数据。\n\n表5-1 采集状态\n| 读数 | 量程 |'),context.countBodyChars('如图3-2中的显示数据。')-1);
 assert.equal(context.sanitizeTechnicalText('2.8寸TFT ESP8266 HC-SR501 4.7kΩ'),'2.8寸TFT ESP8266 HC-SR501 4.7kΩ');
 context.synchronizeReferenceOrder();
 assert.equal(project.paper.referenceRecords[0].abstract,'甲摘要');

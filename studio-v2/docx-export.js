@@ -83,17 +83,25 @@ function normalizedFigureKey(major, minor) {
   return `${Number(major)}-${Number(minor)}`;
 }
 
-function normalizeRepeatedFigureIntroductions(value) {
-  const source = String(value || '').replace(/\r\n?/g, '\n');
-  const seenIntroductions = new Set();
-  const introPattern = /如(?:下)?图[ \t]*(\d+)[ \t]*[-－—–.．][ \t]*(\d+)[ \t]*(?:中)?所示/g;
+// Legacy drafts can go directly to this exporter without the online editor.
+// Count introductions across chapters. Keep references live for WPS and leave
+// diagram source, captions and table contents unchanged.
+function normalizeRepeatedFigureIntroductions(value, seen = new Set()) {
+  const source = String(value || '').replace(/\r\n?/g,'\n');
+  const protectedText=/(【非正文(?:·[^】]*)?】[\s\S]*?【非正文结束】|(?:\x60{3}|~~~)[\s\S]*?(?:\x60{3}|~~~)|^[ \t]*(?:\|.*\||[图表]\s*\d+\s*[-－—–.．]\s*\d+[ \t]+[^\n。]+)[ \t]*$)/gm;
   return source.replace(/【\s*图\s*\d+\s*[-－—–.．]\s*\d+[^】\n]*(?:待插入|待添加|预留)[^】\n]*】/g,'')
-    .replace(introPattern, (full, major, minor, offset, text) => {
-      const key = normalizedFigureKey(major, minor);
-      if (seenIntroductions.has(key)) return text[offset+full.length]==='的'?'图'+key+'中':'见图'+key;
-      seenIntroductions.add(key);
-      return full;
-    }).replace(/\n{3,}/g, '\n\n').trim();
+    .split(protectedText).map((part,i)=>i%2 ? part : part.replace(
+      /如(?:下)?([图表])[ \t]*(\d+)[ \t]*[-－—–.．][ \t]*(\d+)[ \t]*(?:中)?所示/g,
+      (full,label,major,minor,offset,text)=>{
+        const id=label+normalizedFigureKey(major,minor);
+        const after=text.slice(offset+full.length);
+        if(after.startsWith('的'))return id+'中';
+        if(/^(?:[一两二三四五六七八九十\d]+(?:个|路|组|种|项|条|只|位|台|根|列)|(?:控制|接线|硬件|程序|测试)?(?:电路|流程|参数|条件|接口|端口|信号|引脚|方案|步骤|结构|状态|数据|方法|规则|关系|波形|路径)|GPIO\b)/i.test(after))return id+'中的';
+        if(/^可(?:以)?(?:知|看出|发现)/.test(after))return '由'+id;
+        if(!seen.has(label)){seen.add(label);return '如'+id+'所示';}
+        if(/[，,]/.test(text[offset+full.length]||'') && /(?:^|[。\n])\s*$/.test(text.slice(0,offset)))return '从'+id+'可以看出';
+        return '见'+id;
+      })).join('').replace(/\n{3,}/g,'\n\n').trim();
 }
 
 function normalizeEnglishKeywords(value) {
@@ -105,11 +113,12 @@ function normalizeEnglishKeywords(value) {
 }
 
 function normalizePayload(input = {}) {
+  const seenIntroductions=new Set();
   const chapters = (Array.isArray(input.chapters) ? input.chapters : [])
     .map((chapter, index) => ({
       id: cleanText(chapter?.id || index + 1, 20),
       title: cleanText(chapter?.title || `第${index + 1}章`, 200),
-      content: normalizeRepeatedFigureIntroductions(cleanText(chapter?.content, 300000).replace(/【当前稿说明：本章尚未生成】/g,'')),
+      content: normalizeRepeatedFigureIntroductions(cleanText(chapter?.content, 300000).replace(/【当前稿说明：本章尚未生成】/g,''),seenIntroductions),
     }))
     .filter(chapter => chapter.content);
   const references = (Array.isArray(input.references) ? input.references : [])
@@ -400,6 +409,7 @@ function bodyParagraph(text, options = {}) {
   };
   // 正文的字号、缩进、行距和对齐完全由段落样式控制，避免直接格式压过WPS样式修改。
   if (options.alignment) paragraph.alignment = options.alignment;
+  if (options.keepLines) paragraph.keepLines = true;
   return new Paragraph(paragraph);
 }
 
@@ -488,10 +498,17 @@ function tableFromLines(lines, contentWidth=CONTENT_WIDTH,captions) {
   const rows = lines.map(parseTableRow).filter(row => row.length > 1);
   if (rows.length > 1 && rows[1].every(cell => /^:?-{3,}:?$/.test(cell.replace(/\s/g, '')))) rows.splice(1, 1);
   const columnCount = Math.max(...rows.map(row => row.length));
-  const baseWidth = Math.floor(contentWidth / columnCount);
-  const widths = Array.from({ length: columnCount }, (_, index) => index === columnCount - 1
-    ? contentWidth - baseWidth * (columnCount - 1)
-    : baseWidth);
+  // Give short pin labels less space than a column of connection notes.
+  // Bound proportions so that narrow columns remain readable in WPS.
+  const measure=s=>Array.from(String(s||'')).reduce((sum,ch)=>sum+(/[^\x00-\xff]/.test(ch)?1:.58),0);
+  const weights=Array.from({length:columnCount},(_,c)=>{
+    const mean=rows.reduce((sum,r)=>sum+Math.min(36,measure(r[c])),0)/rows.length;
+    return Math.min(5,Math.sqrt(Math.max(6,mean,measure(rows[0][c]))));
+  });
+  const total=weights.reduce((s,n)=>s+n,0);
+  const widths=weights.map(w=>Math.floor(contentWidth*w/total));
+  widths[columnCount-1]+=contentWidth-widths.reduce((s,n)=>s+n,0);
+  const compact=rows.length<=4 && rows.every(r=>r.every(c=>measure(c)<55));
   const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
   const line = { style: BorderStyle.SINGLE, size: 8, color: '000000' };
   const strong = { style: BorderStyle.SINGLE, size: 12, color: '000000' };
@@ -510,6 +527,7 @@ function tableFromLines(lines, contentWidth=CONTENT_WIDTH,captions) {
       },
       children: [new Paragraph({
         style: rowIndex === 0 ? 'ThesisTableHeader' : 'ThesisTableText',
+        ...((rowIndex===0 || (compact&&rowIndex<rows.length-1))?{keepNext:true}:{}),
         children: inlineRuns(row[cellIndex] || '',{captions}),
       })],
     })),
@@ -606,7 +624,7 @@ function drawingBrief(title,lines) {
       edges.push({from,to,branch:tokens[i+1]||tokens[i].replace(/[-=<>.]/g,'').trim(),arrow:tokens[i]==='<-->'?'双向连接':'指向'});
     }
   }
-  const brief=[start,timing?'横向时序图，时间从左到右。首尾设置开始和结束，发起、应答、数据和超时处理按下列连接排列；保留给定的电平、时长和单位，禁止添加未给出的波形参数。':frame?(/软件/.test(title)?'主程序在上，按调用层级向下排列子模块，同层水平对齐。模块均用矩形。':'输入模块排在左侧，主控居中，输出模块在右侧，双向通信模块放在下方。每个模块单独绘制矩形框。'):'主干从上到下。开始、结束各用一个圆角终止框，处理步骤用矩形，条件用菱形。标清每个判断出口，支路就近汇合。'];
+  const brief=[start,timing?'横向通信时序示意图，时间从左到右。首尾设置开始和结束，依次排列各通信阶段，标清发送方和接收方。保留给定的电平、时长和单位，禁止添加未给出的波形参数。':frame?(/软件/.test(title)?'主程序在上，按调用层级向下排列子模块，同层水平对齐。模块均用矩形。':'输入模块排在左侧，主控居中，输出模块在右侧，双向通信模块放在下方。每个模块单独绘制矩形框。'):'主干从上到下。开始、结束各用一个圆角终止框，处理步骤用矩形，条件用菱形。标清每个判断出口，支路就近汇合。'];
   const label=id=>nodes.get(id)?.label||id;
   brief.push('节点清单（编号仅用于连接，成图隐藏编号）');
   for(const [id,n] of nodes)brief.push(id+'　'+n.type+'「'+n.label+'」');
@@ -628,10 +646,14 @@ function contentBlocks(content,options={}) {
   const lines = cleanText(content, 300000).split('\n');
   const blocks = [];
   const {captions}=options;
-  let paragraphLines = [];
+  let paragraphLines = [], summarySection = false;
   const flushParagraph = () => {
     const text = paragraphLines.join('').trim();
-    splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph,{captions})));
+    // The default layout keeps short chapter summaries with their heading.
+    // A saved layout owns paragraph pagination and always takes precedence.
+    splitLongBodyParagraph(text).forEach(paragraph => blocks.push(bodyParagraph(paragraph,{
+      captions,keepLines:options.keepShortSummary && summarySection && paragraph.length<=300,
+    })));
     paragraphLines = [];
   };
   for (let index = 0; index < lines.length; index += 1) {
@@ -655,6 +677,7 @@ function contentBlocks(content,options={}) {
     const heading = parseCaption(line) ? null : headingLevelFromLine(line);
     if (heading) {
       flushParagraph();
+      summarySection=/(?:本章小结|本章总结|章节小结|章节总结|本章小結)\s*$/.test(heading.text);
       const gap=options.headingGap;
       const title=gap==='full'||gap==='half'
         ? heading.text.replace(/^(\d+(?:[.．]\d+){1,3})(?![.．\d])\s*/, '$1'+(gap==='full'?'　':' '))
@@ -1219,7 +1242,16 @@ async function packWpsCompatibleDocx(doc,layout) {
       if(layout)xml=addWpsMeasurements(xml,layout);
     }
     else WPS_BUILTIN_PARAGRAPH_STYLES.forEach(({ from, to }) => { xml = replaceStyleReference(xml, from, to); });
-    if(path==='word/document.xml')xml=uniqueBookmarkIds(xml);
+    if(path==='word/document.xml'){
+      // docx adds two otherwise empty paragraphs around the end of a TOC.
+      // The inherited body leading can move the section break onto a blank
+      // page. Compact these empty carriers only. Do not change actual rows.
+      const compactEnd='<w:snapToGrid w:val="0"/><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>';
+      xml=uniqueBookmarkIds(xml)
+        .replace(/<w:p>(<w:r><w:fldChar w:fldCharType="end"\/><\/w:r><\/w:p><\/w:sdtContent><\/w:sdt>)/g,
+          '<w:p><w:pPr>'+compactEnd+'</w:pPr>$1')
+        .replace(/(<\/w:sdt><w:p><w:pPr>)(?=<w:sectPr>)/g,'$1'+compactEnd);
+    }
     if(path==='word/settings.xml'&&layout?.margins?.mirror){
       xml=xml.replace('<w:evenAndOddHeaders','<w:mirrorMargins/><w:evenAndOddHeaders');
     }
@@ -1301,7 +1333,7 @@ async function buildPaperDocx(input) {
     pageSegments(content,chapter.id,landscape).forEach(({content,wide},part)=>{
       const {children,width}=bodySection(wide);
       if(!part)children.push(headingParagraph(heading,1,{pageBreakBefore:index>0&&children.length>0&&layout?.num?.part!=='flow',toc}));
-      children.push(...contentBlocks(content,{images:input.images,diagrams:chapter.diagrams,onFigureTask:input.onFigureTask,credits,toc,headingGap:layout?.num?.headingGap,
+      children.push(...contentBlocks(content,{images:input.images,keepShortSummary:input.keepShortSummary,diagrams:chapter.diagrams,onFigureTask:input.onFigureTask,credits,toc,headingGap:layout?.num?.headingGap,
         width,rightNumber:layout?.eq?.rightNumber,captions:{targets,used,chapter:chapter.id}}));
     });
   });

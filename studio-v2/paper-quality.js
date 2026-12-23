@@ -221,6 +221,7 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
   });
 
   const references = new Map();
+  const firstMention = new Map();
   const visualBlocks = new Map();
   const figureCaptions = new Map();
   const tableCaptions = new Map();
@@ -229,6 +230,11 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
   chapterEntries(chapters).forEach(([chapterId, chapter]) => {
     const text = String(chapter?.content || '');
     const prose = stripArtifactBlocksForProse(text);
+    for(const match of prose.matchAll(numberedVisual)){
+      if(String(Number(match[2]))!==chapterId)continue;
+      const key=(match[1]==='图'?'figure':'table')+':'+Number(match[2])+'-'+Number(match[3]);
+      if(!firstMention.has(key))firstMention.set(key,{chapterId,index:match.index,text:match[0]});
+    }
     ['figure', 'table', 'formula'].forEach(kind => {
       for (const match of prose.matchAll(referencePattern(kind))) {
         const number = `${Number(match[1])}-${Number(match[2])}`;
@@ -246,12 +252,14 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
   });
 
   expected.forEach((artifact, key) => {
-    const refs = references.get(key) || [];
+    // “图3-2给出…” and “输入通道见表3-2” are full introductions.
+    // Count repeated stock phrases independently of ordinary later analysis.
+    const refs = references.get(key) || (firstMention.has(key)?[firstMention.get(key)]:[]);
     const label = `${kindLabel(artifact.kind)}${artifact.number}`;
     if (refs.length !== 1) {
       issues.push(issue(`artifact-reference-count-${key}`, artifact.chapterId, refs.length
         ? `${label}的“${expectedReference(artifact.kind, artifact.number)}”出现${refs.length}次，只能出现一次`
-        : `${artifact.title || label}缺少正文中的“${expectedReference(artifact.kind, artifact.number)}”`));
+        : `${artifact.title || label}缺少正文中的明确编号引用“${label}”`));
     }
     const wrongChapter = refs.find(record => record.chapterId !== artifact.chapterId);
     if (wrongChapter) issues.push(issue(`artifact-reference-chapter-${key}`, wrongChapter.chapterId, `${label}应在第${artifact.chapterId}章引用，当前出现在第${wrongChapter.chapterId}章`));
@@ -278,11 +286,11 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
       }
       if (captions.length !== 1) issues.push(issue(`artifact-figure-caption-${key}`, artifact.chapterId, `${artifact.title}必须有且只有一个题注“图${artifact.number} ${artifact.title}”`));
       if (blocks.length === 1 && captions.length === 1 && captions[0].start < blocks[0].end) issues.push(issue(`artifact-figure-caption-order-${key}`, artifact.chapterId, `图${artifact.number}题注必须位于图位或Mermaid代码之后`));
-      if (refs.length === 1 && blocks.length === 1 && refs[0].chapterId === artifact.chapterId && refs[0].index > blocks[0].start) issues.push(issue(`artifact-figure-reference-order-${key}`, artifact.chapterId, `${expectedReference('figure', artifact.number)}必须在对应图位之前`));
+      if (refs.length === 1 && blocks.length === 1 && refs[0].chapterId === artifact.chapterId && refs[0].index > blocks[0].start) issues.push(issue(`artifact-figure-reference-order-${key}`, artifact.chapterId, `${'图'+artifact.number}必须在对应图位之前`));
     } else if (artifact.kind === 'table') {
       const captions = (tableCaptions.get(artifact.chapterId) || []).filter(record => record.number === artifact.number && record.title === artifact.title);
       if (captions.length !== 1) issues.push(issue(`artifact-table-caption-${key}`, artifact.chapterId, `${artifact.title}必须有且只有一个表题“表${artifact.number} ${artifact.title}”`));
-      if (refs.length === 1 && captions.length === 1 && refs[0].chapterId === artifact.chapterId && refs[0].index > captions[0].start) issues.push(issue(`artifact-table-reference-order-${key}`, artifact.chapterId, `${expectedReference('table', artifact.number)}必须在对应表题之前`));
+      if (refs.length === 1 && captions.length === 1 && refs[0].chapterId === artifact.chapterId && refs[0].index > captions[0].start) issues.push(issue(`artifact-table-reference-order-${key}`, artifact.chapterId, `${'表'+artifact.number}必须在对应表题之前`));
       if (captions.length === 1) {
         const allCaptions = tableCaptions.get(artifact.chapterId) || [];
         const nextCaption = allCaptions.find(record => record.start > captions[0].start);
@@ -430,26 +438,156 @@ function resolveVisualReferences(text, artifacts) {
   });
 }
 
+// In “接入图3-4所示端口” the label modifies a noun. Reducing this
+// to “见图3-4” would leave a broken verb phrase. A preceding 由/按/在
+// belongs to the syntax of the sentence rather than to the caption.
+const visualObject=/^(?:的(?![，。；])|[一两二三四五六七八九十\d]+(?:个|路|组|种|项|条|只|位|台|根|列)|(?:控制|接线|连接|硬件|系统|程序|软件|采样|测试|信号|工作|开关|检测|设置)?(?:电路|流程|路径|时序|结构|接口|端口|引脚|器件|模块|通道|信号|方案|步骤|状态|方法|参数|条件|工况|数据|规则|方式|关系|顺序|动作|结果|判据|数值|区间|支路|回路|波形|变量|总线|电平|操作|配置|原理|框图|过程|曲线|指标|逻辑)|GPIO\b)/i;
+function nominalReference(original,id,after){
+  if(!visualObject.test(after))return;
+  const particle=original.match(/^(?:由|结合|根据)/)?.[0]||'';
+  return particle+id+(/^的/.test(after)?'中':'中的');
+}
+
+// Only the first introduction before the visual is a “如…所示” sentence.
+// Later analysis may still name the figure or table. Offsets are computed on
+// masked prose, so a diagram node or table cell can never consume that turn.
 function normalizeReferenceVariants(text, kind, number) {
-  const escaped = numberPattern(number);
+  const esc = numberPattern(number);
   const label = kindLabel(kind);
   const exact = expectedReference(kind, number);
-  const variant = kind === 'formula'
-    ? new RegExp('(?:如+|见|由|结合|根据)?[ \\t]*(?:公式|式)\\s*[（(]\\s*'+escaped+'\\s*[）)]\\s*(?:中\\s*)?所示', 'g')
-    : new RegExp('(?:(?:如+|见|由|结合|根据)[ \\t]*)?'+label+'[ \\t]*'+escaped+'[ \\t]*(?:中[ \\t]*)?所示', 'g');
-  let seen = false;
-  return replaceProse(text, variant, match=>{
-    if (!seen) {
-      seen = true;
+  const formula = kind === 'formula';
+  const ref = formula ? '(?:公式|式)[ \\t]*[（(][ \\t]*'+esc+'[ \\t]*[）)]' :
+    label+'[ \\t]*'+esc+'(?!\\d)';
+  const variant = new RegExp('(?:(?:如+|见|由|结合|根据|参见)[ \\t]*)?'+ref+'[ \\t]*(?:中[ \\t]*)?(?:所示|所列|所展示)(?:[ \\t]*所示)?','g');
+  const caption = formula ? formulaLines(text).find(c=>c.number===number) :
+    captionLines(text,label).find(c=>c.number===number);
+  const marker=kind==='figure' ? nonBodyFigureBlocks(text).find(b=>new RegExp('^图\\s*'+esc+'(?!\\d)').test(b.label)) : null;
+  let first=(marker||caption)?.start ?? Infinity;
+  const prose=stripArtifactBlocksForProse(text);
+  const intro=[...prose.matchAll(formula?variant:new RegExp(ref,'g'))].find(m=>m.index<first);
+  if(!intro && Number.isFinite(first)) {
+    // If the author wrote the analysis after the diagram, introduce it at
+    // the end of the nearest preceding sentence within this section.
+    const preceding=text.slice(0,first).trimEnd();
+    const last=preceding.slice(preceding.lastIndexOf('\n')+1);
+    const lastPos=preceding.length-last.length;
+    if(last.length>=8 && /。$/.test(last) && !/^(?:[|#【]|\d+(?:[.．]\d+)+\s)/.test(last)
+       && !/如(?:图|表|式).{0,16}所示。$/.test(last) && !new RegExp(ref).test(last)
+       && prose.slice(lastPos,preceding.length).trim()===last.trim()) {
+      text=preceding.slice(0,-1)+'，'+exact+'。'+text.slice(preceding.length);
+      first+=exact.length+1;
+    }
+  }
+  let seen=false;
+  text=replaceProse(text,variant,(match,visible)=>{
+    const after=visible.slice(match.index+match[0].length);
+    if(!formula){
+      const phrase=nominalReference(match[0],label+number,after);
+      if(phrase)return phrase;
+      if(/^可(?:以)?(?:知|看出|发现)/.test(after))return '由'+label+number;
+    }
+    if (!seen && match.index<first && (!intro || (match.index<=intro.index && intro.index<match.index+match[0].length))) {
+      seen=true;
       return exact;
     }
-    if(kind==='formula')return '该式';
-    const after=text.slice(match.index+match[0].length);
-    if (/^的/.test(after)) return label+number+'所示';
-    if (/^[，,]/.test(after)) return '由'+label+number+'可知';
-    return '见'+label+number;
+    if (formula) return /^的/.test(after)?'该式':'见该式';
+    const id=label+number;
+    if (/^的/.test(after))return id+'中';
+    if (/^[，,]/.test(after))return '由'+id+'可知';
+    if (/^[:：]/.test(after))return id;
+    return '见'+id;
+  });
+  if(formula && seen) {
+    let introduced=false;
+    text=replaceProse(text,new RegExp(ref,'g'),(match,visible)=>{
+      const left=visible.slice(0,match.index);
+      const right=visible.slice(match.index+match[0].length);
+      if(!introduced && /如$/.test(left) && /^所示/.test(right)){introduced=true;return match[0];}
+      return '该式';
+    });
+  }
+  return text;
+}
+
+// Keep the stock phrase for at most one figure and one table in a manuscript.
+// All further introductions keep the number as live WPS cross-reference text.
+export function normalizeOtherChapterReferences(text,chapterId,artifacts=[]){
+  const known=new Set(), first={};
+  for(const item of artifacts){
+    const kind=artifactKind(item),number=artifactNumber(item,kind);
+    if(!['figure','table'].includes(kind)||!number)continue;
+    const label=kindLabel(kind);
+    known.add(label+number);
+    first[label] ||= label+number;
+  }
+  // Restore the number's grammatical role in older, already normalized drafts.
+  text=replaceProse(text,/(接入|接至|连接至|接到|接在|送入|引到|接通|采用|沿着|依据|利用|选用|通过|写入|根据|符合|对应于|参照|按|关系|顺序)见([图表]\d+-\d+)(?!\d)/g,(m,visible)=>{
+    if(!known.has(m[2]))return;
+    const after=visible.slice(m.index+m[0].length);
+    const phrase=nominalReference('',m[2],after);
+    if(!phrase)return;
+    if(/^(?:关系|顺序)$/.test(m[1])){
+      if(!/^(?:流程|时序|规则)(?:约束|决定|规定|确定)/.test(after))return;
+      return m[1]+'由'+phrase;
+    }
+    return m[1]+phrase;
+  });
+  // A neutral introductory comparison can carry the one full table lead-in.
+  // Never force it into a caption, a data cell or an analytical cross-reference.
+  if(first.表?.startsWith('表'+chapterId+'-')){
+    const visible=stripArtifactBlocksForProse(text);
+    const at=visible.search(new RegExp(first.表+'(?!\\d)'));
+    if(at!==-1 && !visible.includes('如'+first.表+'所示')){
+      const start=visible.slice(0,at).match(/[^\n。！？]*$/)[0];
+      const sentence=visible.slice(at).match(/^表\d+-\d+对([^，。；：\n]{3,62})作(?:简要|简明|具体)?(?:对比|比较)。/);
+      const dimensions=visible.slice(at).match(/^表\d+-\d+从([^，。；：\n]{3,50}(?:方面|角度|维度))比[较对]([^，。；：\n]{3,58})。/);
+      const listed=visible.slice(at).match(/^表\d+-\d+(?:列出|给出|梳理|汇总)(?:了)?([^，。；：\n]{3,82}的(?:对比|比较|对照))。/);
+      if(!start.trim() && listed && /与|和|、/.test(listed[1]) && text.startsWith(listed[0],at)){
+        text=text.slice(0,at)+listed[1]+'如'+first.表+'所示。'+text.slice(at+listed[0].length);
+      }else if(!start.trim() && dimensions && /与|和|、/.test(dimensions[2]) && text.startsWith(dimensions[0],at)){
+        text=text.slice(0,at)+dimensions[2]+'在'+dimensions[1]+'的对比如'+first.表+'所示。'+text.slice(at+dimensions[0].length);
+      }else if(!start.trim() && sentence && /与|和|、/.test(sentence[1]) && text.startsWith(sentence[0],at)){
+        text=text.slice(0,at)+sentence[1]+'的对比如'+first.表+'所示。'+text.slice(at+sentence[0].length);
+      }else if (/(?:对比|比较|对照)见$/.test(start) && visible[at+first.表.length]==='。' && text.startsWith('见'+first.表+'。',at-1)){
+        text=text.slice(0,at-1)+'如'+first.表+'所示'+text.slice(at+first.表.length);
+      }
+    }
+  }
+  // In a run of identical introductions, join a flow reference to its
+  // branch explanation while retaining the subject and the numbered link.
+  const leads=stripArtifactBlocksForProse(text).match(/^[^\n。；，]{2,26}见图\d+-\d+。/gm);
+  if(leads?.length>=3){
+    text=replaceProse(text,/^([\u3400-\u9fffA-Za-z\d]{2,18}流程)见(图\d+-\d+)。(?=(?:正常|异常|成功|失败|确定|确认|取消|无效|有效)(?:出口|路径|分支))/gm,m=>{
+      if(known.has(m[2]) && m[2].startsWith('图'+chapterId+'-'))return '在'+m[2]+'的'+m[1]+'中，';
+    });
+  }
+  // Fold a content-free lead-in into the adjacent operation only when
+  // both belong to the same paragraph. Keep captions, quotes and data intact.
+  text=replaceProse(text,/(?<![^。！？\n])([^。！？“”【】\n|\[\]]{8,125})。(表\d+-\d+)(?:按场景)?(?:给出|列出|汇总)(?:了)?(?:各(?:项|种)?|测试|各测试)?(?:场景|工况|操作与判据|测试条件|步骤及判据)。(?!\S)/gm,match=>{
+    const [,statement,label]=match;
+    if(!known.has(label)||!label.startsWith('表'+chapterId+'-')||/[图表]\s*\d|(?:详|参)?见$/.test(statement))return;
+    if(!text.startsWith(match[0],match.index))return;
+    const clause=statement.match(/^(.*[，；])((?:观察|核对|检查|对照|比较)[^，；]+)$/);
+    if(clause)return clause[1]+'按'+label+'的条件'+clause[2]+'。';
+    return statement+'（'+label+'）。';
+  });
+  const used=new Set();
+  return replaceProse(text,/如[ \t]*([图表])[ \t]*(\d+)[ \t]*[-－—–.．][ \t]*(\d+)[ \t]*所示/g,(match,visible)=>{
+    const id=match[1]+Number(match[2])+'-'+Number(match[3]);
+    if(!known.has(id))return;
+    const after=visible.slice(match.index+match[0].length);
+    const nominal=nominalReference(match[0],id,after);
+    if(nominal)return nominal;
+    if(id===first[match[1]] && String(Number(match[2]))===String(chapterId) && !used.has(id)){
+      used.add(id);
+      return '如'+id+'所示';
+    }
+    if(/^的/.test(after))return id+'中';
+    if(/^[，,]/.test(after)&&/(?:^|[。；，！？\n])\s*$/.test(visible.slice(0,match.index)))return '从'+id+'可以看出';
+    return '见'+id;
   });
 }
+
 // Keep the first image marker and its caption. Never match the prose between two blocks.
 export function dedupeImageMarkers(value,artifacts=[]) {
   const seen=new Set(), seenTitles=new Set();

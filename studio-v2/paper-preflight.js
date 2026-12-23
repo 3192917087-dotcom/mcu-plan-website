@@ -1,6 +1,6 @@
 import { keyActionIssues } from './control-consistency.js?v=20261222-3';
 import { resolvePartNames, partName } from './device-alias.js?v=20261222-3';
-import { validateMappings } from './pin-data.js?v=20261222-3';
+import { validateMappings } from './pin-data.js?v=20261223-30';
 import { filterSignalMappings, isSignalPeripheral } from './hardware-signals.js?v=20261222-3';
 
 // Share identities between planning and validation. Parentheses can contain a
@@ -21,9 +21,26 @@ function targetOf(text = '') {
   return matches.length===1 ? matches[0][0] : '';
 }
 const keypad = value => /^(?:轻触|独立)?(?:按键|按钮)(?:模块)?(?:[×x*]\d+个?)?(?:[（(][^()（）]*[）)])?$/i.test(value.replace(/\s/g,''));
-const countOf = value => Number(partName(value).count || value.match(/(?:[×*]|(?<![a-z])x)\s*(\d+)\s*个?\s*$/i)?.[1] || 0);
+// “2通道” describes a group, “通道2” and “第2路” identify instances.
+const quantity = s => Number(s)||({一:1,单:1,二:2,两:2,双:2,三:3,四:4,五:5,六:6,七:7,八:8})[s]||0;
+function quantityLabel(value) {
+  const s = String(value||'').normalize('NFKC').replace(/\s/g,'');
+  const m = s.match(/^(.*)\((\d+|[单双一二两三四五六七八])(?:个独立通道|个通道|个按键|个|路|通道)(?:[,:、][^()]*)?\)$/);
+  if(m && (keypad(s) || /继电器|驱动板|驱动模块|开关模块|输入模块|输出模块/.test(m[1])))return {base:m[1],count:quantity(m[2])};
+  return {base:s.replace(/(?:[×*]|(?<![a-z])x)\d+个?$/i,''),count:Number(partName(value).count||s.match(/(?:[×*]|(?<![a-z])x)(\d+)个?$/i)?.[1]||0)};
+}
+const countOf = value => quantityLabel(value).count;
 const sameBoard = (a,b) => (a.boardId||'')===(b.boardId||'');
-const canonical = value => deviceIdentityKey(value).replace(/[,，]带防护网$/, '').replace(/(led)(?:串联|串接)?限流电阻$/, '$1');
+const canonical = value => deviceIdentityKey(value).replace(/[,，]带防护网$/, '').replace(/(led)(?:串[联接]?)?限流电阻$/, '$1');
+const setName = value => {
+  const {base,count}=quantityLabel(value);
+  const name=canonical(base);
+  return count && keypad(base)?'按键':name;
+};
+const setFamily = value => setName(value).replace(/继电器模块$/,'继电器');
+function setSize(item){
+  return countOf(item.model)||quantity(String(item.role||'').match(/(?<!第)(\d+|[单双一二两三四五六七八])(?:个)?(?:独立)?(?:通道|路)/)?.[1]);
+}
 const detail = value => {
   const match = String(value).match(/^(.*?)[（(]([^）)]+)[）)]\s*$/);
   // Only a recognizable part number qualifies as an alias expansion. A side,
@@ -49,19 +66,37 @@ export function devicePlanGroups(devices = [], controller = '') {
   }
   const boardIds = unique(records.map(record => record.boardId));
   if (boardIds.length === 1) records.forEach(record => { record.boardId ||= boardIds[0]; });
+  // Some models echo an entire input line inside their model field. Compare
+  // the suffix with the source role instead of stripping all parentheses:
+  // a different part number, location or channel is a meaningful qualifier.
+  const roleKey=value=>deviceIdentityKey(value).replace(/[,，:：、;；。]/g,'');
+  const originals=records.filter(record=>!String(record.id).startsWith('device-ai-')&&record.role);
+  for(const item of records){
+    const full=item.model.normalize('NFKC');
+    const label=full.match(/^(.+?)\s*\((.+)\)$/);
+    if(!label || !String(item.id).startsWith('device-ai-'))continue;
+    const matches=originals.filter(source=>sameBoard(source,item)
+      && (!item.channel || item.channel===source.channel)
+      && canonical(source.model)===canonical(label[1])
+      && roleKey(source.role)===roleKey(label[2]));
+    if(matches.length!==1)continue;
+    const source=matches[0];
+    item.aliases=unique([...item.aliases,source.model]);
+    item.model=source.model;
+    item.channel=source.channel||'';
+  }
   // Duplicate part numbers may be separate installed units. Keep explicit
   // channel names; infer targets only when this board has several such units.
   const aggregates = new Set();
   for (const record of records) {
     if (record.channel) continue;
-    const bare = value=>canonical(value).replace(/[×*]\d+$/, '');
-    const peers = records.filter(d=>sameBoard(d,record) && bare(d.model)===bare(record.model));
+    const peers = records.filter(d=>sameBoard(d,record) && setFamily(d.model)===setFamily(record.model));
     if (peers.length<2) continue;
-    const targets = unique(peers.map(d => targetOf(d.role)));
+    const targets = unique(peers.map(d => targetOf(d.channel||d.role)));
     if (targets.length<2) continue;
     const role = targetOf(record.role);
     if (role) record.channel = role;
-    else if (peers.some(d=>targetOf(d.role)) && (!countOf(record.model) || countOf(record.model)===targets.length)) aggregates.add(record);
+    else if (peers.some(d=>targetOf(d.role)) && (!setSize(record) || setSize(record)===targets.length)) aggregates.add(record);
   }
   const groups = [];
   const sameScope = (a,b) => (a.boardId||'')===(b.boardId||'') && (a.channel||'')===(b.channel||'');
@@ -78,13 +113,14 @@ export function devicePlanGroups(devices = [], controller = '') {
   // two different real part numbers sharing a generic label must stay separate.
   records.forEach(record => {
     if (aggregates.has(record)) return;
-    const existing = groups.find(group => sameScope(group,record) && (canonical(group.model) === canonical(record.model) || (isController(group) && isController(record))));
+    const existing = groups.find(group => sameScope(group,record) && (canonical(group.model) === canonical(record.model) || (isController(group) && isController(record))
+      || (setName(group.model)===setName(record.model) && setSize(record)>0 && setSize(record)===setSize(group))));
     if (existing) merge(existing, record); else groups.push(record);
   });
   for (const combined of aggregates) {
-    const base = canonical(combined.model).replace(/[×*]\d+$/, '');
-    for (const item of groups.filter(d=>sameBoard(d,combined) && canonical(d.model)===base)) {
-      item.aliases = unique([...item.aliases, combined.model]);
+    const base = setFamily(combined.model);
+    for (const item of groups.filter(d=>sameBoard(d,combined) && setFamily(d.model)===base)) {
+      item.aliases = unique([...item.aliases, ...combined.aliases]);
       item.interfaceType ||= combined.interfaceType || '';
     }
   }

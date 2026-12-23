@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildProjectOutline, hasTestRecords } from '../prompts.js';
+import { buildProjectOutline, hasTestRecords, recordConflict } from '../prompts.js';
 
 const plans = [
   '', '   ', '暂无', '不填', '无实测，按要求写', '测试记录：未提供', '暂无相关测试数据',
@@ -36,3 +36,10 @@ for(const [testInfo,expected] of [
   assert.equal(chapter.sections.some(s=>s.endsWith('测试结果分析')),expected,testInfo);
 }
 console.log('Verified planned tests, unavailable data, observations and partial or failed tests.');
+
+const failed='现场记录：手动模式，OLED从2档变为3档，LED未点亮，测试未通过。';
+assert.ok(recordConflict(failed,'本次各项功能均已通过测试。'));
+assert.ok(recordConflict(failed,'All tests passed.'));
+assert.ok(recordConflict(failed,'灯随档位变化而点亮。',true));
+assert.equal(recordConflict(failed,'调高档位后LED仍未点亮。',true),'');
+assert.equal(recordConflict('现场记录：断网后远程连接失败，本地控制继续工作。','断网后网络连接中断，本地控制继续运行。',true),'');

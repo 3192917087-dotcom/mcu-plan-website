@@ -183,7 +183,7 @@ const seven = [
   const ctx=vm.createContext({project,$,missingPlannedItems,renderDraftActions(){},document:{body:{classList:{toggle(){}}}},APP_TITLE:'工作室',chapterProgressLabel,activeChapterRecords,
     currentQualityReport:()=>({checkedAt:'time',issues:[]}),escapeHtml:String,countBodyChars:s=>s.length,formatTime:String,
     renderOutlinePreview(){},renderQuality(){}});
-  vm.runInContext([extract('generationPhasePercent'),extract('renderGeneration')].join('\n'),ctx);
+  vm.runInContext([extract('chapterNeedsGeneration'),extract('canReviewCurrentDraft'),extract('generationPhasePercent'),extract('renderGeneration')].join('\n'),ctx);
   vm.runInContext('renderGeneration()',ctx);
   assert.equal($('screen-notice-title').textContent,'第5章 应用程序实现 · 写作');
   assert.ok($('generation-phases').innerHTML.includes('第5章 应用程序实现'));
@@ -192,6 +192,17 @@ const seven = [
   vm.runInContext('renderGeneration()',ctx);
   assert.equal($('generation-elapsed').textContent,'180');
   assert.equal($('generation-progress').style.width,'100%');
-  assert.equal($('generation-message').textContent,'论文最终检查通过'); scenarios++;
+  assert.equal($('generation-message').textContent,'论文最终检查通过');
+  assert.equal($('btn-review-current').hidden,true);
+  project.paper.factSheet={confirmedAt:'time'};
+  for(const c of seven)project.paper.chapters[c.id]={...c,inputRevision:'v',content:c.title+'正文',status:'complete'};
+  vm.runInContext('renderGeneration()',ctx);
+  assert.equal($('btn-review-current').hidden,false);
+  project.paper.chapters['5'].status='draft';
+  vm.runInContext('renderGeneration()',ctx);
+  assert.equal($('btn-review-current').hidden,true);
+  project.paper.chapters['5'].status='complete'; project.factRevision='v2';
+  vm.runInContext('renderGeneration()',ctx);
+  assert.equal($('btn-review-current').hidden,true);scenarios+=4;
 }
 console.log(JSON.stringify({scenarios,status:'passed'}));

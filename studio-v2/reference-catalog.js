@@ -2,11 +2,14 @@ import { ENGLISH_CNKI } from './cnki-english.js?v=20261222-3';
 import { CNKI_RECORDS } from './cnki-records.js?v=20261213-2';
 
 // English publication language does not establish an author's nationality.
-export function fullAuthorNames(authors) {
+export function fullAuthorNames(authors, {allowMononym=false}={}) {
   const names=Array.isArray(authors)?authors:String(authors||'').split(/[,，;；]/);
   return names.length>0 && names.every(name=>{
     const parts=name.trim().split(/\s+/);
-    return parts.length>=2 && !/et al|unknown|anonymous/i.test(name) &&
+    // A title-cased, unabbreviated one-word byline may be the author's
+    // complete published name. Keep the stricter catalogue import default.
+    const whole = allowMononym && /^\p{Lu}\p{Ll}{3,}$/u.test(name.trim());
+    return (parts.length>=2||whole) && !/et al|unknown|anonymous/i.test(name) &&
       parts.every(word=>/^\p{L}[\p{L}’'-]*\p{L}$/u.test(word));
   });
 }

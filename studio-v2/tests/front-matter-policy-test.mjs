@@ -24,7 +24,7 @@ const paper = { generation: {}, quality: {}, ...valid };
 const replies = [];
 const requests = [];
 const sandbox = vm.createContext({
-  project: { title: '温室监测', paper }, Rules: {}, mergeFinalQualityIssues,
+  project: { title: '温室监测', paper }, Rules: {}, AI_SCHEMAS:{condense:{}}, mergeFinalQualityIssues,
   Prompts: { ...Prompts, buildExtrasMessages: () => [] },
   totalBodyChars: () => 12000, desiredBodyChars: () => 12000, activeChapterRecords: () => [],
   duplicateVisualIssues: () => [], artifactCitationLedgerIssues: () => [], findRoleChapter: () => undefined,
@@ -39,7 +39,7 @@ const sandbox = vm.createContext({
 });
 vm.runInContext(['unique', 'abstractPolicyIssues', 'frontMatterPolicyIssues', 'formatEnglishKeywords',
   'frontMatterSnapshot', 'generateExtras', 'localQualityIssues', 'uniqueQualityIssues', 'runLocalQuality',
-  'repairFrontMatterIssues', 'autoRepairImportantQuality'].map(extract).join('\n'), sandbox);
+  'repairFrontMatterIssues', 'needsTargetedRepair', 'autoRepairImportantQuality'].map(extract).join('\n'), sandbox);
 
 assert.equal(sandbox.frontMatterPolicyIssues(valid).length, 0);
 assert.equal(sandbox.localQualityIssues().length, 0);
@@ -87,4 +87,45 @@ assert.equal(await sandbox.autoRepairImportantQuality(), false);
 assert.equal(requests.length, 4);
 assert.equal(paper.titleEn, valid.titleEn);
 assert.match(sandbox.localQualityIssues()[0].message, /致谢/);
+// Formally valid abstracts can still disagree with the body. Recheck such
+// changes before clearing an AI finding and never accept missing keywords.
+Object.assign(paper,valid);
+const mismatch={id:'audit1',chapterId:'',source:'ai',severity:'warning',message:'英文摘要声称解决供电中断，与外部电源设计不符'};
+assert.equal(sandbox.needsTargetedRepair(mismatch),true);
+assert.equal(sandbox.needsTargetedRepair({...mismatch,message:'摘要末段建议短一点'}),false);
+paper.quality.aiIssues=[mismatch];
+replies.push({...valid,keywordsEn:''});
+assert.equal(await sandbox.autoRepairImportantQuality(),false);
+assert.equal(paper.keywordsEn,valid.keywordsEn);
+const revised={...valid,abstractEn:valid.abstractEn+' Local monitoring requires an external power supply.'};
+replies.push(revised);
+assert.equal(await sandbox.autoRepairImportantQuality(),true);
+assert.equal(paper.abstractEn,revised.abstractEn);
+assert.equal(mismatch.pendingFinalVerification,true);
+assert.equal(await sandbox.autoRepairImportantQuality(),false);
+assert.equal(replies.length,0);
+// If the English paragraph alone is too long, do not rewrite the accepted Chinese.
+const verbose={...valid,abstractEn:'The timer updates the counter once per sample. '.repeat(38)};
+Object.assign(paper,verbose);
+paper.quality.aiIssues=[];
+assert.ok(sandbox.localQualityIssues().some(i=>/英文摘要篇幅/.test(i.message)));
+const compact=[{id:'P1',condensed:valid.abstractEn.repeat(5)},{id:'P2',condensed:valid.abstractEn.repeat(6)}];
+const job=Prompts.englishAbstractJob(verbose,sandbox.frontMatterPolicyIssues(verbose));
+assert.equal(Prompts.assembleEnglishAbstract(job,{summaries:[compact[0],compact[0]]}),'');
+assert.equal(Prompts.assembleEnglishAbstract(job,{summaries:[compact[1]]}),'');
+assert.equal(Prompts.assembleEnglishAbstract(job,{summaries:[compact[0],{id:'P2',condensed:'此处需要添加译文。'}]}),'');
+replies.push({summaries:compact.slice().reverse(),abstractCn:'压缩请求不允许替换合格的中文。',acknowledgment:'匿名致谢另行处理。'});
+assert.equal(await sandbox.autoRepairImportantQuality(),true);
+assert.equal(paper.abstractCn,valid.abstractCn);
+assert.equal(paper.acknowledgment,valid.acknowledgment);
+assert.equal(paper.abstractEn,compact.map(t=>t.condensed).join('\n\n'));
+assert.equal(JSON.parse(requests.at(-1)[1].content).paragraphs.length,2);
+assert.deepEqual([...sandbox.localQualityIssues()],[]);
+const edited={...verbose,abstractCn:'用户修改后确认或取消设置。按消音键静音。\n异常全部恢复后解除报警，热点断开时仍可独立运行。',
+  abstractEn:'Edits require confirmation. Cancel to discard. Muting affects the speaker.\nAn alarm clears on recovery. Operation continues offline.'};
+const protectedJob=Prompts.englishAbstractJob(edited,['英文摘要篇幅或单句过长']);
+assert.ok(protectedJob.required.length>=5);
+assert.equal(Prompts.assembleEnglishAbstract(protectedJob,{summaries:compact}),'');
+assert.ok(!JSON.stringify(Prompts.englishAbstractJob({...verbose,abstractCn:'断开电源，继电器释放。\n第二段内容。'},['英文摘要篇幅或单句过长']).messages)
+  .includes('operation after disconnection'));
 console.log('Front matter placeholder detection, generation and targeted repair checks passed.');

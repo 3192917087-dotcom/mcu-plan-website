@@ -96,9 +96,30 @@ let passed = 0;
   sandbox.timingArtifact = { type: 'timing', figureNumber: '4-2', title: '通信时序图' };
   assert.equal(vm.runInContext('mermaidFlowIssues(artifactInstructionBlock(content, flowArtifact)).length', sandbox), 0);
   assert.equal(vm.runInContext('mermaidTimingIssues(artifactInstructionBlock(content, timingArtifact)).length', sandbox), 0);
+  const main='flowchart TD\nA([开始]) --> B[系统初始化]\nB --> C[周期读取数据]\nC --> D[按键处理]\nD --> E[刷新显示]\nE --> Z([结束])\nZ --> C';
+  const separate='flowchart TD\nA([开始]) --> B[采样]\nB --> C{第一路校验正常?}\nC -- 是 --> D[更新第一路]\nC -- 否 --> E[保持第一路]\nD --> F{第二路校验正常?}\nE --> F\nF -- 是 --> G[更新第二路]\nF -- 否 --> H[保持第二路]\nG --> I[显示]\nH --> I\nI --> Z([结束])\nZ --> B';
+  const check=(code,title='主程序流程图')=>sandbox.mermaidFlowIssues(block(3,title,code),title);
+  assert.equal(check(main).length,0);
+  assert.ok(check(main,'报警流程图').length);
+  assert.ok(check(main.replace('Z --> C','Z --> B')).some(v=>v.includes('初始化')));
+  assert.ok(check(main.replace('Z --> C','Z --> A')).length);
+  assert.ok(check(main.replace('Z --> C','')).length);
+  assert.equal(check(separate,'两路采集流程图').length,0);
+  assert.ok(check(separate.replace('校验正常','请求开启'),'两路采集流程图').some(v=>v.includes('过于复杂')));
+  assert.ok(check(separate.replace('I --> Z','I --> K[多余节点]\nK --> Z'),'两路采集流程图').some(v=>v.includes('过于复杂')));
+  passed+=8;
   sandbox.content = sandbox.content.replace('D --> Z([结束])', 'D --> Z[处理]');
   assert.ok(vm.runInContext('mermaidFlowIssues(artifactInstructionBlock(content, flowArtifact)).some(message => message.includes("开始") && message.includes("结束"))', sandbox), '真正缺少结束节点仍需报告');
   passed++;
 }
 
+{
+  const repair=vm.runInNewContext(extract('needsTargetedRepair')+';needsTargetedRepair');
+  const style={chapterId:'1',severity:'warning',type:'repeated-leads',repairable:true,message:'相邻句反复用同一种分类词'};
+  assert.ok(repair(style));
+  for(const override of [{source:'ai'},{repairable:false},{type:'style'},{chapterId:''},{pendingFinalVerification:true}]){
+    assert.equal(repair({...style,...override}),false);
+  }
+  passed+=6;
+}
 console.log(JSON.stringify({ scenarios: passed, result: 'passed' }));
