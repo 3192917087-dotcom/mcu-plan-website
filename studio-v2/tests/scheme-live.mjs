@@ -6,6 +6,8 @@ import {buildSchemeIntentMessages,buildSchemeMessages} from '../prompts.js';
 import {parseDeviceLine} from '../hardware-models.js';
 import {createSchemeRun, requestAi} from '../ai-runtime.js';
 import {AI_SCHEMAS} from '../ai-schemas.js';
+import * as SchemeQuality from '../scheme-quality.js';
+import mockReview from './scheme-review-fixture.cjs';
 import '../github-config.js';
 
 const cases=[
@@ -66,7 +68,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   let intent=null;
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
-    beginSchemeRun:()=>({...createSchemeRun(),saving(){},finish(){}}),
+    beginSchemeRun:()=>({...createSchemeRun(),saving(){},finish(){}}),SchemeQuality,syncSchemeProgress(){},
     parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeIntentMessages,buildSchemeMessages},parseJsonResponse:JSON.parse,captureScheme(){},renderSchemePreview(){},renderScheme(){},
     nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({replaceChildren(){},prepend(){}}),document:{createElement:()=>({setAttribute(){}})},parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
@@ -76,16 +78,17 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
         // Original fixtures have no intent response. Never consume a draft
         // or contact a provider for this optional step during replay.
         if(isIntent)return '{}';
+        if(opts.task==='scheme-review')return mockReview(messages);
         const old=prior.attempts[attempts.length];
         if(!old)throw Error('录制结果已用完');
         attempts.push(old);
         return JSON.stringify(old.raw);
       }
       if(fatal)throw Error('停止测试');
-      const task=isIntent?'scheme-intent':'scheme';
+      const task=opts.task;
       const response=await requestAi({...config,provider:'deepseek',apiKey:key},messages,
         {...opts,task,schema:opts.schema||AI_SCHEMAS[task]}, {fetch:async(url,init)=>{
-          if(fatal || url!==config.apiUrl || ++calls>ids.length*4)throw Error('停止测试');
+          if(fatal || url!==config.apiUrl || ++calls>ids.length*10)throw Error('停止测试');
           const res=await fetch(url,{...init,redirect:'error'});
           if([401,402,403,429].includes(res.status))fatal=true;
           return res;
@@ -93,6 +96,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
       const data=response.text;
       if(data.includes(key))throw Error('异常返回，已忽略');
       const raw=JSON.parse(data);
+      if(task==='scheme-review')return data;
       if(isIntent){
         intent={raw,model:config.chatModel,tokens:response.usage?.total_tokens};
         return data;

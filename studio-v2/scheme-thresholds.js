@@ -55,7 +55,7 @@ function independentSingleSwitches(line) {
 // side, then append a contradictory stock "hold" sentence. Remove only
 // that suffix, only for the same measured quantity and an explicit stop.
 function redundantHold(text) {
-  const tail = text.match(/[，,；;。]\s*([^，,；;。]{0,14}?)(?:等于(?:上限|下限|阈值|该值)|(?:处在|处于|位于)?两(?:个)?(?:限|限值|阈值)之间)时?保持(?:原|当前|上次)状态(?:不变)?[。.]?$/);
+  const tail = text.match(/[，,；;。]\s*([^，,；;。]{0,14}?)(?:等于(?:上限|下限|阈值|该值)|(?:处在|处于|位于)?(?:两(?:个)?(?:限|限值|阈值)之间|上限以下|下限以上))时?保持(?:原|当前|上次)状态(?:不变)?[。.]?$/);
   if (!tail) return null;
   const before = text.slice(0, tail.index);
   // "土壤湿度低于湿度下限" names one sensor twice. Never collapse an
@@ -68,6 +68,13 @@ function redundantHold(text) {
   if (soilOnly && /(?:空气|环境|相对)湿度/.test(label)) return null;
   if (label && (label.match(quantity)?.[0] !== label || channelNames(label)[0] !== names[0])) return null;
   if (/等于上限/.test(tail[0]) && !before.includes('上限') || /等于下限/.test(tail[0]) && !before.includes('下限')) return null;
+  // Only drop the matching side when the stop action already covers it.
+  // A different switch point, load or sensor may describe real hysteresis.
+  if (/上限以下|下限以上/.test(tail[0])) {
+    const upper=tail[0].includes('上限以下');
+    if(!before.includes(upper?'上限':'下限') || !before.includes(upper?'以下':'以上')) return null;
+    if(new Set(before.match(actuator)||[]).size>1)return null;
+  }
   if (!independentSingleSwitches(subject) || !/(?:或以[上下]|及以[上下]|不高于|不低于|小于等于|大于等于|≤|≥)[^，。；]{0,14}(?:停|关|断开|熄灭)/.test(before)) return null;
   return before;
 }

@@ -116,7 +116,9 @@ async function checkPreview(page) {
       }
       const { messages, model } = request.postDataJSON();
       let content = '连接正常';
-      if (messages?.[0]?.content.includes('你负责理解单片机方案的附加要求')) {
+      if (messages?.[0]?.content.includes('你独立复核本科单片机演示方案')) {
+        content=require('./scheme-review-fixture.cjs')(messages);
+      } else if (messages?.[0]?.content.includes('你负责理解单片机方案的附加要求')) {
         intents.push({ model, input: messages[1].content, draftsBefore: requests.length });
         content = JSON.stringify(intents.length === 1 ? wateringBrief : scaleBrief);
       } else if (messages?.[0]?.content.includes('你是单片机项目方案设计工程师')) {

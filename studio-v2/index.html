@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#102158">
   <title>雄鸡工作室｜单片机方案与论文</title>
   <link rel="icon" href="studio-mark.svg">
-  <link rel="stylesheet" href="styles.css?v=20261224-1">
+  <link rel="stylesheet" href="styles.css?v=20261224-2">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
   <link rel="stylesheet" href="intake.css?v=20261217-3">
   <link rel="stylesheet" href="paper-layout.css?v=20261222-3">
@@ -180,6 +180,7 @@
                   </div>
                 </section>
                 <p id="scheme-input-error" role="alert" hidden></p>
+                <div id="scheme-resume" hidden><span id="scheme-resume-text"></span><button type="button" id="btn-scheme-restart">从头生成</button></div>
                 <div class="form-footer"><span class="autosave-note"><span class="save-dot" aria-hidden="true"></span>自动保存</span><button class="button button-primary button-large" type="submit">生成方案</button></div>
               </form>
             </section>
@@ -522,6 +523,6 @@
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
   <script src="docx-export.js?v=20261223-31"></script>
-  <script type="module" src="app.js?v=20261224-1"></script>
+  <script type="module" src="app.js?v=20261224-2"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ export const AI_SCHEMAS = Object.freeze({
   'reference-outline': object({outlineText:text,warnings:texts}),
   motivation: object({ text }),
   'scheme-intent': object({ required:texts, excluded:texts, optional:texts, controls:texts, explicitModels:texts }),
+  'scheme-review': object({ coverage:texts, fixes:array(object({index:{type:'number'}, text})), additions:texts, issues:texts }),
   scheme: object({ title: text, devices: array(device), functions: texts }),
   import: object({ title: text, devices: array(device), functions: texts, sourceNotes: text }),
   hardware: object({

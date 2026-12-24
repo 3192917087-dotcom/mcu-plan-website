@@ -27,9 +27,25 @@ assert.equal(view.groups.flatMap(g=>g.lines).length,sample.functions.length);
 assert.deepEqual([...new Set(view.groups.map(g=>g.label))],['检测','控制','操作','显示','报警','通讯']);
 assert.match(compactSchemeText(sample),/HC-05（蓝牙通信）/);
 assert.deepEqual(before,sample);
+assert.deepEqual(presentScheme({devices:[
+  {model:'红色 LED',role:'灯光提醒，GPIO 控制并串联限流电阻'},
+  {model:'红色 LED',role:'声光报警，GPIO 控制并串联限流电阻'},
+  {model:'白色 LED',role:'补光照明，GPIO 控制并串联限流电阻'},
+  {model:'白色 LED',role:'台灯照明，GPIO 控制并串联限流电阻'},
+]}).devices.map(d=>d.role),['提醒指示','报警指示','补光','照明']);
 const all=presentScheme({devices:SCHEME_PARTS}).devices;
 assert.equal(all.length,SCHEME_PARTS.length);
 assert.ok(all.every(d=>d.role.length>=2&&d.role.length<=5));
+const byId=id=>SCHEME_PARTS.find(d=>d.id===id);
+for(const [id,role] of Object.entries({
+  P039:'点阵显示',P132:'交通指示',P349:'液位检测',P305:'红外测温',P163:'电源开关',
+  P265:'加速度',P277:'力矩测量',P373:'电机驱动',P115:'电源监测',P234:'负载测试',
+}))assert.equal(presentScheme({devices:[byId(id)]}).devices[0].role,role,id);
+assert.deepEqual(presentScheme({devices:[
+  {...byId('P349'),role:'供水箱低水位检测'},
+  {...byId('P352'),role:'从水箱上方检测水位'},
+  {model:'干簧管门磁',role:'检测柜门打开关闭状态'},
+]}).devices.map(d=>d.role),['缺水检测','液位检测','开合检测']);
 for(const [text,category] of [
   ['BH1750采集光照，OLED显示当前照度与窗帘开合状态','检测'],
   ['SG90按设定间隔自动投食一次，按键可手动投食','控制'],

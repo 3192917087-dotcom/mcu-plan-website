@@ -45,6 +45,27 @@ assert.equal(generate('AT89C52',['电位器','ADC模块'],'采集模拟电压').
 assert.equal(generate('AT89C52',['电位器×3'],'采集模拟电压','三路模拟输入').models.at(-1),'ADC0832×2');
 assert.ok(generate('AT89C52',['电位器'],'使用片内ADC采集电压').after.length);
 assert.ok(generate('AT89C52',['电位器'],'读取模拟电压','不要外接ADC').after.length);
+for(const negative of ['不外接ADC','不外接 ADC','不另加ADC','不要外接ADC','无需另加 ADC','禁止使用外置ADC','不允许额外使用模数转换模块','取消外置 A/D 模块']){
+  const requirements='电位器采集模拟电压，'+negative+'，不联网。';
+  const spec=buildSchemePolicy({title:'数字电压表',requirements,preferences:{controller:'STM32F103C8T6'}}).adc;
+  assert.equal(spec.forbidden,true,negative);
+  assert.equal(spec.external,false,negative);
+  const actual=generate('STM32F103C8T6',['旋转电位器','ADC0832'],'主控通过片内 ADC 读取电位器模拟电压，显示电压及最大值',requirements);
+  assert.ok(!actual.models.includes('ADC0832'),negative);
+  assert.deepEqual(actual.after,[],negative);
+}
+assert.deepEqual(generate('STM32F103C8T6',['ADS1115','电位器'],'ADS1115采集电位器模拟电压','明确使用外接 ADC，型号为ADS1115').after,[]);
+assert.equal(buildSchemePolicy({requirements:'不外接ADC0832，指定外接ADS1115'}).adc.requested,'ADS1115');
+for(const phrase of ['不外接ADC0832','不使用外置 ADS1115','无需另加 ADC0832']){
+  const c=generate('STM32F103C8T6',['电位器'],'主控通过片内ADC采集电位器电压，'+phrase,phrase);
+  assert.deepEqual(c.after,[],phrase);
+}
+assert.ok(generate('STM32F103C8T6',['电位器'],'不外接ADC0832，改用ADS1115采集电位器电压').after.length);
+for (const mcu of ['STC89C52RC','AT89C52']){
+  assert.ok(!generate(mcu,['GL5528 光敏电阻配 LM393 比较板'],'LM393 比较板输出明暗开关量，主控读取后控制夜灯').models.includes('ADC0832'));
+  assert.ok(!generate(mcu,['GL5528','ADC0832'],'光敏模块比较板的数字输出用于检测明暗').models.includes('ADC0832'));
+  assert.ok(generate(mcu,['GL5528 光敏电阻配 LM393 比较板'],'读取光敏电阻AO模拟电压来显示相对亮度').models.includes('ADC0832'));
+}
 assert.ok(generate('AT89C52',['电位器'],'读取模拟电压','采用12位ADC').after.length);
 assert.match(buildSchemeMessages({title:'光照计'})[0].content,/ADC0832/);
 const rows=photoIndex();

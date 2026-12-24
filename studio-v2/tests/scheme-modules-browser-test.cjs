@@ -17,7 +17,9 @@ badLamp.devices.push({model:'ADC0832',role:'外置模数转换'});
       if(route.request().method()!=='POST')return route.continue();
       if(!route.request().url().startsWith('https://mock-api.example/')){externalPosts++;return route.abort();}
       const body=route.request().postDataJSON();let content='连接正常';
-      if(body.messages?.[0]?.content.includes('你是单片机项目方案设计工程师')) {
+      if(body.messages?.[0]?.content.includes('你独立复核本科单片机演示方案')) {
+        content=require('./scheme-review-fixture.cjs')(body.messages);
+      }else if(body.messages?.[0]?.content.includes('你是单片机项目方案设计工程师')) {
         requests.push(JSON.parse(body.messages[1].content));
         content=JSON.stringify([wrong,correct,badLamp,lamp][requests.length-1]);
       }

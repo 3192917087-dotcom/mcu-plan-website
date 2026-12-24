@@ -14,14 +14,15 @@ import * as Store from './storage.js?v=20261222-3';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices, isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { schematicPinLookup } from './schematic-evidence.js?v=20261222-3';
-import * as Prompts from './prompts.js?v=20261224-1';
-import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261223-9';
+import * as Prompts from './prompts.js?v=20261224-2';
+import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261224-2';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261222-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261222-3';
 import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261223-30';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261224-1';
-import { requestAi, resolveAiProfile, taskFromLabel, createSchemeRun, isContextLimit } from './ai-runtime.js?v=20261224-1';
-import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261223-30';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261224-2';
+import * as SchemeQuality from './scheme-quality.js?v=20261224-2';
+import { requestAi, resolveAiProfile, taskFromLabel, createSchemeRun, isContextLimit } from './ai-runtime.js?v=20261224-2';
+import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261224-2';
 import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-30';
 import { allPins, compatiblePins } from './pin-data.js?v=20261223-30';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261223-30';
@@ -40,7 +41,7 @@ import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolvePar
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261224-1';
+const APP_VERSION = '20261224-2';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -247,7 +248,8 @@ function schemeClarityIssues(candidate,requirements='') {
     && !/(?:进入|打开|切换到|切到|调出).{0,10}(?:设置|调整|菜单)|(?:设置键|确认键).{0,5}切换.{0,10}(?:项|上限|下限|阈值)/.test(text))
     issues.push('写清从正常监测进入参数设置的操作，再写如何调整、保存并退出，沿用现有按键');
   if (/(?:强制|手动)(?:开关(?:灯|照明|LED)?|开灯.{0,4}关灯)/i.test(requirements) && /常亮|强制开灯/.test(text)
-      && !/强制(?:关|熄灭)|手动(?:关|熄灭)|常灭|保持熄灭|强制(?:开关|常灭)/.test(text))
+      && !/强制(?:关|熄灭)|手动(?:关|熄灭)|常灭|保持熄灭|强制(?:开关|常灭)/.test(text)
+      && (/强制/.test(requirements) || !/(?:再|再次)?(?:短按|长按|按下).{0,8}(?:关灯|熄灭|关闭照明|切换.{0,4}亮灭)/.test(text)))
     issues.push('用户要求能强制开和关灯，分别说明常亮、强制熄灭和恢复自动的具体操作');
   if (/当前(?:负载|设备|执行器)|选中(?:的)?负载/.test(text) && /风扇/.test(text) && /水泵/.test(text)
       && !/(?:选择|选中|切换).{0,8}(?:风扇|水泵|负载|控制对象|执行器)|(?:风扇|水泵|负载).{0,8}(?:切换|选中)/.test(text))
@@ -1183,6 +1185,7 @@ async function handleProjectAction(button) {
     if (action === 'delete') {
       if (!confirm(`确定删除“${target.name || target.title}”吗？建议先导出备份。`)) return;
       await Store.deleteProject(id, target.storageRevision);
+      SchemeQuality.clearProgress(id);
       // Read back after deletion instead of reviving cached projects.
       projects = (await Store.listProjects()).filter(item => item.id !== id);
       if (!projects.length) Store.clearLegacyProject();
@@ -1245,7 +1248,7 @@ async function wait(milliseconds, signal) {
 function paperApiConfig() { return generationApiConfig || loadApiSettings(); }
 function isKimiWorkflow() { return resolveAiProfile(paperApiConfig()).id === 'kimi-k3'; }
 
-async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode = false, signal, requestLabel = '生成内容', configOverride = null, timeoutMs = 0, task = '', schema = null, onPartial = null, schemeRun = null, optionalReview = false, compactMessages = null } = {}) {
+async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode = false, signal, requestLabel = '生成内容', configOverride = null, timeoutMs = 0, task = '', schema = null, onPartial = null, schemeRun = null, optionalReview = false, compactMessages = null, resolveConflicts = false } = {}) {
   const config = configOverride || (requestTask === 'paper-generation' ? paperApiConfig() : loadApiSettings());
   const requestTaskType = task || taskFromLabel(requestLabel, jsonMode);
   const quiet = requestTaskType === 'motivation';
@@ -1257,7 +1260,7 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
   try {
     const result = await requestAi(config, guideWriting(messages, requestTaskType), {
       reasoning, maxTokens, jsonMode, signal, requestLabel, timeoutMs, task: requestTaskType,
-      schemeRun, optionalReview, compactMessages,
+      schemeRun, optionalReview, compactMessages, resolveConflicts,
       schema: schema || (jsonMode ? schemaForTask(requestTaskType, requestLabel) : null),
       onProgress: async progress => {
         if (Date.now() - lastProgressAt < 1500 && (!schemeRun || lastPhase === progress.phase) && !['complete', 'retrying', 'continuing'].includes(progress.phase)) return;
@@ -1488,6 +1491,8 @@ function captureScheme() {
   }
   const next = JSON.stringify({ title: project.scheme.title, requirements: project.scheme.requirements, countMode: project.scheme.countMode, functionCount: project.scheme.functionCount, preferences: project.scheme.preferences });
   if (previous !== next) {
+    SchemeQuality.clearProgress(project.id);
+    syncSchemeProgress();
     $('scheme-input-error').hidden = true;
     if (project.scheme.status === 'ready') project.scheme.status = 'stale';
   }
@@ -1558,6 +1563,18 @@ function renderScheme() {
   });
   renderSchemePreview();
   setSchemeStep(schemeStep);
+  syncSchemeProgress();
+}
+
+function syncSchemeProgress() {
+  if(!project || requestTask==='scheme-generation')return;
+  const pending=SchemeQuality.readProgress(project.id,SchemeQuality.stampFor(project.scheme));
+  const label=pending?.draft?'继续复核方案':pending?'继续生成方案':'';
+  qs('#scheme-form button[type="submit"]').textContent=label || '生成方案';
+  $('btn-regenerate-scheme').textContent=label || '重新生成';
+  const resume=$('scheme-resume');
+  resume.hidden=!pending;
+  $('scheme-resume-text').textContent=pending?.draft?'已保留完整草稿，继续时从复核开始。':'已保留需求分析，继续时直接起草。';
 }
 
 function beginSchemeRun(controller) {
@@ -1571,6 +1588,7 @@ function beginSchemeRun(controller) {
   const cancel = () => controller.abort(new DOMException('已停止生成方案', 'AbortError'));
   failure.hidden = true;
   failure.textContent = '';
+  $('scheme-resume').hidden = true;
   regenerate.disabled = true;
   stop.disabled = false;
   stop.addEventListener('click', cancel);
@@ -1589,7 +1607,8 @@ function beginSchemeRun(controller) {
         RETRYABLE_HTTP: progress.status === 429 ? '接口限流' : '接口暂时不可用',
       }[progress.reason] || '网络中断';
       caption = retryCause + '，' + (progress.compact ? '精简说明后重试' : Math.ceil(progress.delayMs / 1000) + ' 秒后重试');
-    } else if (progress.phase === 'complete') caption = '正在核对方案条件';
+    } else if (progress.phase === 'offline') caption = '网络已断开，等待重新连接';
+    else if (progress.phase === 'complete') caption = '正在核对方案条件';
     else if (progress.phase === 'thinking') caption += ' · 正在分析';
     else if (progress.phase === 'writing' && progress.text.trim()) caption += ' · 已收到 ' + progress.text.trim().length + ' 字符';
     else if (progress.attempt) caption = (retryCause || label) + (progress.compact ? ' · 精简重试中' : ' · 重试中');
@@ -1626,10 +1645,7 @@ async function generateScheme(event) {
   let failureMessage = '';
   renderSchemePreview();
   const sourceProject = project;
-  const settingsStamp = () => {
-    const {title, requirements, preferences, countMode, functionCount} = sourceProject.scheme;
-    return JSON.stringify({title, requirements, preferences, countMode, functionCount});
-  };
+  const settingsStamp = () => SchemeQuality.stampFor(sourceProject.scheme);
   const startedWith = settingsStamp();
   const submit = qs('#scheme-form button[type="submit"]');
   submit.disabled = true;
@@ -1648,8 +1664,9 @@ async function generateScheme(event) {
       if (project !== sourceProject || settingsStamp() !== startedWith)
         throw new Error('生成期间方案条件已更改，已保留原方案，请按当前条件重新生成');
     };
-    let requirementBrief = null;
-    if (hasSchemeRequirements(requirements)) {
+    const progress=SchemeQuality.readProgress(sourceProject.id,startedWith);
+    let requirementBrief = normalizeSchemeBrief(progress?.brief,title,requirements);
+    if (!requirementBrief && !progress?.draft && hasSchemeRequirements(requirements)) {
       submit.textContent = '正在梳理附加要求';
       try {
         const raw = await callAi(Prompts.buildSchemeIntentMessages(input), {
@@ -1661,52 +1678,28 @@ async function generateScheme(event) {
         // The interpretation is optional. Do not resubmit an aborted
         // request or repeat a failed authentication or exhausted balance.
         if(requestController.signal.aborted || error?.name==='AbortError' ||
-          [401,402,403,429].includes(error?.status)) throw error;
+          [401,402,403].includes(error?.status) || error.code==='OFFLINE') throw error;
+        if(error.status===429){
+          // Respect a short cooldown, then skip the optional interpretation.
+          // Never submit another prompt immediately against a rate limit.
+          if(!(error.retryDelay>0 && error.retryDelay<=45000 && schemeRun.timeLeft()>error.retryDelay+5000))throw error;
+          schemeRun.report('正在梳理附加要求',{phase:'retrying',reason:error.code,status:429,delayMs:error.retryDelay});
+          await wait(error.retryDelay,requestController.signal);
+        }
       }
       checkSettings();
-      if(requirementBrief) policy = buildSchemePolicy({...input,requirementBrief});
+      if(requirementBrief)SchemeQuality.saveProgress(sourceProject.id,startedWith,requirementBrief);
       submit.textContent = '正在生成方案';
     }
-    let structured = null;
-    let previousResult = null;
-    let validationIssues = [];
-    let reviewCandidate = null;
-    // 新方案在数量和配置全部合格后才保存。重试沿用同一规划数量，
-    // 不截掉多出的功能，也不让配套项占用用户指定的名额。
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      if (!schemeRun.draftsLeft || schemeRun.timeLeft() < (reviewCandidate ? 4000 : 1000)) break;
-      const requestLabel = reviewCandidate ? '正在完善方案细节' : attempt ? '方案功能校验' : '正在生成方案';
-      submit.textContent = reviewCandidate ? '正在完善方案细节' : attempt ? '正在修正方案' : '正在生成方案';
-      const maxTokens = policy.functionCount > 12 ? 7000 : 5000;
-      let result;
-      try {
-        const parameters = {
-          title: project.scheme.title,
-          requirements: project.scheme.requirements,
-          functionCount: policy.functionCount,
-          preferences: project.scheme.preferences,
-          policy, requirementBrief,
-          // A second rejected answer often copies the same wrong model verbatim.
-          // Rebuild the last attempt from the inputs and the specific constraints.
-          previousResult: attempt===2 ? null : previousResult,
-          qualityGuard: validationIssues.join('；'),
-        };
-        const request = { signal:requestController.signal, requestLabel, maxTokens, schemeRun, optionalReview:!!reviewCandidate };
-        const compactMessages = () => Prompts.buildSchemeMessages({...parameters, compact:true});
-        const raw = await callAi(reviewCandidate ? compactMessages() : Prompts.buildSchemeMessages(parameters), {
-          ...request, task:'scheme', reasoning:Boolean(requirementBrief && attempt>0), jsonMode:true,
-          compactMessages:reviewCandidate ? null : compactMessages,
-        });
-        result = await parseAiJson(raw, request);
-      } catch(error) {
-        // Failure of an optional wording or catalogue revision must not discard a valid plan.
-        if (!reviewCandidate || requestController.signal.aborted || error?.name==='AbortError') throw error;
-      }
+    if(requirementBrief)policy=buildSchemePolicy({...input,requirementBrief});
+    const remember=plan=>{
       checkSettings();
-      if (!result && reviewCandidate) break;
-      const devices = (Array.isArray(result.devices) ? result.devices : []).map(item=>normalizeSchemeDevice(item,true)).filter(item => item.model);
-      const functionCheck = schemeFunctionDiagnostics(result.functions);
-      const candidate = { title: sanitizeTechnicalText(project.scheme.title), devices, functions: functionCheck.valid };
+      return SchemeQuality.saveProgress(sourceProject.id,startedWith,requirementBrief,plan);
+    };
+    const inspect = result=>{
+      const devices = (Array.isArray(result?.devices) ? result.devices : []).map(item=>normalizeSchemeDevice(item,true)).filter(item => item.model);
+      const functionCheck = schemeFunctionDiagnostics(result?.functions);
+      const candidate = { title: sanitizeTechnicalText(title), devices, functions: functionCheck.valid };
       if(functionCheck.titles.some(Boolean))candidate.functionTitles=functionCheck.titles;
       if(policy.catalog?.explicitModels?.length)candidate.specifiedOffCatalog=[...policy.catalog.explicitModels];
       prepareSchemeDemo(candidate, policy);
@@ -1715,6 +1708,49 @@ async function generateScheme(event) {
       const partIssues = prepareSchemeParts(candidate, policy, unlisted);
       const conflicts = [...new Set([...partIssues, ...schemeResultIssues(candidate, policy)])];
       const missing = [...new Set(unlisted)].filter(name=>candidate.devices.some(d=>d.model===name));
+      return {candidate,conflicts,missing};
+    };
+    const draft=async(previousResult,issues,label,optionalReview=false,resolveConflicts=false)=>{
+      const parameters = {title,requirements,preferences,policy,requirementBrief,
+        functionCount:policy.functionCount,previousResult,qualityGuard:issues.join('；')};
+      const request = {signal:requestController.signal,requestLabel:label,maxTokens:policy.functionCount>12?7000:5000,schemeRun,optionalReview};
+      const compactMessages=()=>Prompts.buildSchemeMessages({...parameters,compact:true});
+      const raw=await callAi(optionalReview ? compactMessages() : Prompts.buildSchemeMessages(parameters),{
+        ...request,task:'scheme',reasoning:resolveConflicts || Boolean(requirementBrief && previousResult),resolveConflicts,jsonMode:true,
+        compactMessages:optionalReview ? null : compactMessages,
+      });
+      checkSettings();
+      const parsed=await parseAiJson(raw,request);
+      checkSettings();
+      return parsed;
+    };
+    let structured = null;
+    if(progress?.draft){
+      const restored=inspect(progress.draft);
+      if(!restored.conflicts.length){
+        structured=restored.candidate;
+        if(restored.missing.length)structured.unlisted=restored.missing;
+      }
+    }
+    let previousResult = null;
+    let validationIssues = [];
+    let reviewCandidate = null;
+    // 新方案在数量和配置全部合格后才保存。重试沿用同一规划数量，
+    // 不截掉多出的功能，也不让配套项占用用户指定的名额。
+    for (let attempt = 0; !structured && attempt < 3; attempt += 1) {
+      if (!schemeRun.draftsLeft || schemeRun.timeLeft() < (reviewCandidate ? 4000 : 1000)) break;
+      const requestLabel = reviewCandidate ? '正在完善方案细节' : attempt ? '方案功能校验' : '正在生成方案';
+      submit.textContent = reviewCandidate ? '正在完善方案细节' : attempt ? '正在修正方案' : '正在生成方案';
+      let result;
+      try {
+        result=await draft(attempt===2 ? null : previousResult,validationIssues,requestLabel,!!reviewCandidate,attempt===2 && !reviewCandidate);
+      } catch(error) {
+        // Failure of an optional wording or catalogue revision must not discard a valid plan.
+        if (!reviewCandidate || requestController.signal.aborted || error?.name==='AbortError' || [401,402,403,429].includes(error?.status)) throw error;
+      }
+      checkSettings();
+      if (!result && reviewCandidate) break;
+      const {candidate,conflicts,missing} = inspect(result);
       const clarity = schemeClarityIssues(candidate, project.scheme.requirements);
       if (!conflicts.length && !missing.length && !clarity.length) { structured = candidate; break; }
       // Prefer a valid draft with fewer unlisted parts, then clearer steps.
@@ -1724,6 +1760,7 @@ async function generateScheme(event) {
           (missing.length===reviewCandidate.missing && clarity.length < reviewCandidate.clarity))) {
         reviewCandidate = {result:missing.length ? {...candidate,unlisted:missing} : candidate,
           missing:missing.length, clarity:clarity.length};
+        remember(reviewCandidate.result);
       }
       if (reviewing) break;
       validationIssues = [...conflicts,...clarity];
@@ -1736,6 +1773,22 @@ async function generateScheme(event) {
       const message = validationIssues.filter(issue=>!issue.includes('catalog.options')).slice(0,3).join('；');
       throw new Error('方案需要调整。'+(message || '请核对题目与指定器件能否配合使用'));
     }
+    remember(structured);
+    structured=await SchemeQuality.verifyPlan({
+      input,plan:structured,brief:requirementBrief,inspect,clarity:schemeClarityIssues,check:checkSettings,
+      run:schemeRun,remember,
+      ask:(messages,round)=>{
+        submit.textContent=round?'正在复查修正内容':'正在逐项复核方案';
+        return callAi(messages,{task:'scheme-review',requestLabel:submit.textContent,schemeRun,signal:requestController.signal,
+          jsonMode:true,reasoning:round===0,maxTokens:5000});
+      },
+      redraft:async(plan,issues)=>{
+        submit.textContent='正在修正器件与功能';
+        return inspect(await draft(plan,issues,submit.textContent,false,true));
+      },
+    });
+    checkSettings();
+    remember(structured);
     schemeRun.saving();
     const { structured:oldPlan, text:oldText, generatedAt:oldDate } = sourceProject.scheme;
     try {
@@ -1745,6 +1798,7 @@ async function generateScheme(event) {
       Object.assign(sourceProject.scheme, {structured:oldPlan, text:oldText, generatedAt:oldDate});
       throw error;
     }
+    SchemeQuality.clearProgress(sourceProject.id);
     schemeStep = 'result';
     renderScheme();
     toast('方案已生成', 'success');
@@ -1753,6 +1807,7 @@ async function generateScheme(event) {
     sourceProject.scheme.status = cancelled && settingsStamp() === startedWith
       ? previousStatus : sourceProject.scheme.structured ? 'stale' : 'empty';
     if (cancelled) {
+      SchemeQuality.clearProgress(sourceProject.id);
       toast(sourceProject.scheme.structured ? '已停止，保留原方案' : '已停止生成，填写内容已保留', 'info');
     } else {
       failureMessage=error.message || '方案生成失败，请重试';
@@ -1764,7 +1819,7 @@ async function generateScheme(event) {
     requestTask = '';
     submit.disabled = false;
     submit.removeAttribute('aria-busy');
-    submit.textContent = '生成方案';
+    syncSchemeProgress();
     renderSchemePreview();
     if(failureMessage && project===sourceProject) {
       $('scheme-status').textContent=sourceProject.scheme.structured?'生成失败 · 已保留上版':'生成失败';
@@ -5656,6 +5711,12 @@ function bindEvents() {
   $('settings-form').addEventListener('input', () => { $('api-test-status').textContent = '尚未测试'; });
 
   $('scheme-form').addEventListener('submit', generateScheme);
+  $('btn-scheme-restart').addEventListener('click',()=>{
+    if(requestController || !project)return;
+    SchemeQuality.clearProgress(project.id);
+    syncSchemeProgress();
+    generateScheme();
+  });
   $('scheme-form').addEventListener('input', captureScheme);
   qsa('[data-multi-select]').forEach(details => details.addEventListener('change', () => { renderMultiSelectSummary(details); captureScheme(); }));
   qsa('input[name="scheme-count-mode"]').forEach(input => input.addEventListener('change', () => { $('scheme-count-wrap').hidden = input.value !== 'custom' || !input.checked; captureScheme(); }));

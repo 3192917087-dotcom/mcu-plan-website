@@ -30,11 +30,12 @@ export function taskFromLabel(label = '', jsonMode = false) {
 
 export function requestPolicy(config, options = {}) {
   const task = options.task || taskFromLabel(options.requestLabel, options.jsonMode);
-  const scheme = task === 'scheme' || task === 'scheme-intent' || (task === 'json-repair' && !!options.schemeRun);
-  // Intent extraction and correcting a few controls are small structured tasks.
-  // A long thinking pass can consume the entire output budget before the first
-  // visible token. Use the selected chat model for all DeepSeek scheme steps.
-  const directScheme = scheme && resolveAiProfile(config).id === 'deepseek';
+  const review = task === 'scheme-review';
+  const scheme = review || task === 'scheme' || task === 'scheme-intent' || (task === 'json-repair' && !!options.schemeRun);
+  // Keep the draft and its independent semantic review on separate budgets.
+  // A review can use the configured reasoning model without delaying every retry.
+  const recovery = task === 'scheme' && options.resolveConflicts === true;
+  const directScheme = scheme && !review && !recovery && resolveAiProfile(config).id === 'deepseek';
   const reasoning = !directScheme && !!options.reasoning;
   const profile = resolveAiProfile(config, reasoning);
   const finalTokens = Math.min(32768, Math.max(256, Number(options.maxTokens) || 8192));
@@ -44,9 +45,10 @@ export function requestPolicy(config, options = {}) {
   const high = ['brief', 'hardware', 'outline', 'audit'].includes(task);
   // Long audits can finish reasoning before emitting any JSON. Reserve enough
   // room on the first call to avoid paying for the same review twice.
-  const reasoningReserve = deepseek && (task === 'audit' || task === 'chapter') ? 24576
+  const reasoningReserve = deepseek && (review || recovery) ? 12288 : deepseek && (task === 'audit' || task === 'chapter') ? 24576
     : deepseek && ['hardware','brief'].includes(task) ? 16384 : high ? 8192 : 4096;
-  const schemeLimit = task === 'scheme-intent' ? 15000 : options.optionalReview ? 12000 : finalTokens > 5000 ? 45000 : 35000;
+  const schemeLimit = review || recovery ? (reasoning ? 155000 : 55000) :
+    task === 'scheme-intent' ? 25000 : options.optionalReview ? 30000 : finalTokens > 5000 ? 80000 : 60000;
   const timeoutMs = scheme ? Math.min(Number(options.timeoutMs) || schemeLimit, schemeLimit) : kimi
     ? ({ connection: 45000, motivation: 45000, chapter: 300000, audit: 240000, brief: 240000 }[task] || 180000)
     : Number(options.timeoutMs) || (deepseek && (task==='audit'||(longText && options.reasoning)) ? 480000
@@ -56,21 +58,21 @@ export function requestPolicy(config, options = {}) {
     effort: high ? 'high' : 'low',
     completionTokens: kimi ? Math.min(65536, Math.max(4096, finalTokens + reasoningReserve)) :
       deepseek && reasoning ? Math.min(65536, finalTokens + reasoningReserve) : finalTokens,
-    timeoutMs, idleTimeoutMs: scheme ? Math.min(20000, timeoutMs) : kimi ? 90000 : timeoutMs,
+    timeoutMs, idleTimeoutMs: scheme ? Math.min((review||recovery) && reasoning ? 145000 : 40000, timeoutMs) : kimi ? 90000 : timeoutMs,
     // Optional interpretation can fall back to the original user text.
-    attempts: task === 'scheme-intent' || options.optionalReview ? 1 : scheme ? 2 : kimi ? 3 : 2,
+    attempts: task === 'scheme-intent' || options.optionalReview ? 1 : task==='scheme' ? 3 : scheme ? 2 : kimi ? 3 : 2,
     stream: kimi || (deepseek && (longText || scheme)),
   };
 }
 
-// One shared limit per click, including transport retries, optional revisions
-// and any format repair. The optional brief is allowed only once, separately.
+// All attempts, including transport recovery, count against the same deadline.
+// A malformed draft cannot consume the requests reserved for final verification.
 export function createSchemeRun(now = Date.now) {
   const start = now();
   return {
     elapsed: () => Math.max(0, now() - start),
-    timeLeft: () => Math.max(0, 75000 - (now() - start)),
-    briefsLeft: 1, draftsLeft: 3,
+    timeLeft: () => Math.max(0, 270000 - (now() - start)),
+    briefsLeft: 1, draftsLeft: 5, reviewsLeft: 4,
   };
 }
 
@@ -88,6 +90,7 @@ function deepseekObjectErrors(value, task, schema) {
   if (!schema?.properties) return [];
   const required = {
     'reference-outline': ['outlineText'], hardware: ['devices'], scheme: ['devices','functions'],
+    'scheme-review': ['coverage','fixes','additions','issues'],
     outline: ['chapters'], brief: ['overview','functionCoverage'], references: ['selected'],
     audit: ['issues'], condense:['summaries'], patch: ['patches'], extras: ['abstractCn','abstractEn'], motivation: ['text'],
   }[task];
@@ -287,6 +290,25 @@ function abortableDelay(ms, signal) {
   });
 }
 
+function waitForSchemeConnection(signal, ms) {
+  return new Promise((resolve,reject)=>{
+    let timer;
+    const finish = error => {
+      clearTimeout(timer);
+      globalThis.removeEventListener('online',online);
+      signal?.removeEventListener('abort',cancel);
+      if (error) reject(error); else resolve();
+    };
+    const online = () => finish();
+    const cancel = () => finish(signal.reason || new DOMException('已停止生成','AbortError'));
+    if (signal?.aborted) return cancel();
+    if (globalThis.navigator?.onLine !== false) return online();
+    globalThis.addEventListener('online',online,{once:true});
+    signal?.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new AiRequestError('网络尚未恢复，联网后可继续生成','OFFLINE')),ms);
+  });
+}
+
 export async function requestAi(config, messages, options = {}, dependencies = {}) {
   if (!config.apiUrl || !config.apiKey || !config.chatModel) throw new AiRequestError('尚未填写API，请先完成配置', 'MISSING_CONFIG');
   const fetchRequest = dependencies.fetch || globalThis.fetch;
@@ -296,12 +318,17 @@ export async function requestAi(config, messages, options = {}, dependencies = {
   const policy = requestPolicy(config, options);
   const payload = buildAiPayload(config, messages, options, policy);
   const run = policy.scheme ? options.schemeRun || createSchemeRun() : null;
-  const counter = policy.task === 'scheme-intent' ? 'briefsLeft' : 'draftsLeft';
+  const review = policy.task === 'scheme-review';
+  const counter = policy.task === 'scheme-intent' ? 'briefsLeft' : review ? 'reviewsLeft' : 'draftsLeft';
   const canRecoverScheme = policy.task === 'scheme' && options.jsonMode && policy.id === 'deepseek';
   let compact = false;
   let prefix = '', continued = false, lastError;
   for (let attempt = 0; attempt < policy.attempts; attempt++) {
     if (signal?.aborted) throw signal.reason || new DOMException('已暂停', 'AbortError');
+    if (run && globalThis.navigator?.onLine === false && globalThis.addEventListener) {
+      await onProgress({phase:'offline',text:'',attempt,profile:policy.id});
+      await waitForSchemeConnection(signal, Math.min(run.timeLeft(), 60000));
+    }
     if (run) {
       if (run.timeLeft() <= 0) throw new AiRequestError('本轮方案等待时间已到，已停止请求，请稍后重试', 'TIMEOUT');
       if (run[counter] <= 0) throw new AiRequestError('本轮请求次数已用完，已停止重试', 'SCHEME_REQUEST_LIMIT');
@@ -310,7 +337,7 @@ export async function requestAi(config, messages, options = {}, dependencies = {
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason || new DOMException('已暂停', 'AbortError'));
     signal?.addEventListener('abort', abort, { once: true });
-    const attemptTimeout = run ? Math.min(policy.timeoutMs, run.timeLeft()) :
+    const attemptTimeout = run ? Math.min(policy.timeoutMs, review && attempt ? 55000 : Infinity, run.timeLeft()) :
       !attempt || policy.id === 'deepseek' ? policy.timeoutMs : policy.id === 'kimi-k3'
       ? Math.min(120000, policy.timeoutMs) : Math.max(45000, Math.min(120000, Math.round(policy.timeoutMs * 0.72)));
     let idleTimer;
@@ -343,7 +370,7 @@ export async function requestAi(config, messages, options = {}, dependencies = {
           retryDelay = Math.max(3000 * 2 ** attempt + Math.random() * 1000, retryMs || 0);
           if (!run) retryDelay = Math.min(45000, retryDelay);
         } else throw new AiRequestError(message || `API请求失败（${response.status}）`, 'HTTP_ERROR', { status: response.status });
-        throw new AiRequestError(message || 'AI服务暂时繁忙', 'RETRYABLE_HTTP', { status: response.status });
+        throw new AiRequestError(message || 'AI服务暂时繁忙', 'RETRYABLE_HTTP', { status: response.status, retryDelay });
       }
       let result;
       try {
@@ -435,17 +462,29 @@ export async function requestAi(config, messages, options = {}, dependencies = {
       lastError = error;
       const useCompact = policy.task === 'scheme' && !compact && options.compactMessages &&
         ['INPUT_TOO_LONG', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON'].includes(error.code);
-      const retryable = timedOut || error instanceof TypeError || useCompact || ['RETRYABLE_HTTP', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON', 'INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code);
-      if (!retryable || attempt + 1 === policy.attempts) throw error;
-      retryDelay ||= policy.scheme ? (timedOut ? 1500 : 500) : timedOut ? 5000 : 1200;
-      if (run && (!run[counter] || run.timeLeft() < retryDelay + 3000)) throw error;
+      const retryDirect = review && policy.id==='deepseek' && policy.reasoning && error.code==='INPUT_TOO_LONG';
+      const retryable = timedOut || error instanceof TypeError || useCompact || retryDirect || ['RETRYABLE_HTTP', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON', 'INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code);
+      if (!retryable || attempt + 1 >= policy.attempts) throw error;
+      retryDelay ||= policy.scheme ? (timedOut ? 1500 : 500) * 2**attempt : timedOut ? 5000 : 1200;
+      if (run && (!run[counter] || run.timeLeft() < retryDelay + 3000 || retryDelay > 45000)) throw error;
       if (useCompact) {
         compact = true;
         payload.messages = buildAiPayload(config, options.compactMessages(), options, policy).messages;
       }
       if (policy.scheme && policy.id === 'deepseek') {
-        if (error.code === 'OUTPUT_TRUNCATED' && partialText.trim()) payload.max_tokens = Math.min(12288, Math.max(policy.finalTokens, 8192));
-        if (error instanceof TypeError || ['BROKEN_STREAM','INCOMPLETE_STREAM'].includes(error.code)) payload.stream = false;
+        if ((review || options.resolveConflicts) && policy.reasoning && (timedOut || error instanceof TypeError || ['INPUT_TOO_LONG','INVALID_JSON','EMPTY_AI_CONTENT','OUTPUT_TRUNCATED','INCOMPLETE_STREAM','BROKEN_STREAM'].includes(error.code))) {
+          // Keep the same evidence and model. Avoid another long, empty reasoning pass.
+          payload.thinking = {type:'disabled'};
+          delete payload.reasoning_effort;
+          payload.temperature = 0.1;
+          payload.messages = deepseekJsonMessages(compact ? options.compactMessages() : messages, options.schema, true);
+          payload.max_tokens = Math.max(6000,policy.finalTokens);
+        } else if (error.code === 'OUTPUT_TRUNCATED' && partialText.trim()) payload.max_tokens = Math.min(12288, Math.max(policy.finalTokens, 8192));
+        if (error instanceof TypeError || ['BROKEN_STREAM','INCOMPLETE_STREAM'].includes(error.code) || attempt>=1) payload.stream = false;
+        if (attempt>=1 && ['EMPTY_AI_CONTENT','OUTPUT_TRUNCATED','INVALID_JSON'].includes(error.code)) {
+          payload.messages=deepseekJsonMessages(compact ? options.compactMessages() : messages,options.schema,true);
+          payload.max_tokens=Math.max(payload.max_tokens,8192);
+        }
       } else if (policy.id === 'kimi-k3') payload.reasoning_effort = 'low';
       else if (policy.id === 'deepseek' && options.jsonMode && ['EMPTY_AI_CONTENT', 'INVALID_JSON'].includes(error.code)) {
         payload.messages = deepseekJsonMessages(messages, options.schema, true);

@@ -26,6 +26,18 @@ for (const p of [lamp,policy('51 单片机人体感应小夜灯','数字开关�
   assert.equal(problem(p,[white],out.functions),'');
 }
 const mixed=policy('语音控制的智能家居模型','风扇和灯光独立开关');
+const greenhouse=policy('温室监控','温度异常开风扇，土壤干燥开水泵，低光照补光。');
+const loads=['5 V 风扇','5 V 直流水泵',white,{model:relay,role:'风扇控制'},{model:relay,role:'水泵控制'}];
+assert.equal(problem(greenhouse,loads,['光照不足时白色 LED 补光']),'');
+assert.match(problem(greenhouse,[...loads,{model:relay,role:'补光控制'}]),/普通 LED/);
+const feeding=policy('自动喂食器','称重控制，定量出粮');
+const dispense=['称重模块检测粮仓减重','继电器吸合后开始出粮，到达目标关闭闸门','显示余粮重量','按键调整投喂量'];
+const mechanical=parts=>schemeResultIssues(candidate(['STM32F103C8T6','HX711模块','OLED','按键',...parts],dispense),feeding).join(' ');
+assert.match(mechanical([relay]),/出粮需要/);
+assert.match(mechanical(['直流电机驱动板']),/出粮需要/);
+assert.doesNotMatch(mechanical(['SG90']),/出粮需要/);
+assert.doesNotMatch(mechanical(['TB6612FNG 双路驱动板','130 型直流小电机']),/出粮需要/);
+assert.doesNotMatch(schemeResultIssues(candidate([relay],dispense),policy('自动喂食器','用继电器模拟投喂')).join(' '),/出粮需要/);
 const mosFan={model:mos,role:'风扇通断驱动'};
 assert.ok(options(mixed).includes(mos));
 assert.equal(problem(mixed,[white,'5 V 风扇',mosFan],['用GPIO控制白色LED，通过MOS管控制风扇']),'');

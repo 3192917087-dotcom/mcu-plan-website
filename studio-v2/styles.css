@@ -267,6 +267,8 @@ svg {
 }
 #btn-stop-scheme:hover { background: var(--primary-soft); color: var(--primary); }
 #scheme-input-error { margin: 0; font-size: 14px; color: var(--danger); line-height: 1.7; overflow-wrap: anywhere; }
+#scheme-resume:not([hidden]) { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 10px; background: #f2f6ff; color: #294477; line-height: 1.6; font-size: 14px; }
+#btn-scheme-restart { border: 0; padding: 4px 0; color: #224ec5; background: transparent; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 @media (pointer: coarse) { #btn-stop-scheme { min-height: 44px; } }
 .operation-status.is-success { color: var(--success); border-color: #b9ddcd; background: #eef8f3; }
 .operation-status.is-error { color: var(--danger); border-color: #edc6c0; background: #fff4f2; }

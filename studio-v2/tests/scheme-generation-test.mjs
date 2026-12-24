@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createSchemeRun } from '../ai-runtime.js';
+import * as SchemeQuality from '../scheme-quality.js';
+import mockReview from './scheme-review-fixture.cjs';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from '../scheme-policy.js';
@@ -130,19 +132,25 @@ assert.ok(messages[0].content.includes('点灯科技 Blinker'));
 const appSource = await readFile(new URL('../app.js', import.meta.url), 'utf8');
 const normalizers = appSource.slice(appSource.indexOf('function sanitizeTechnicalText'), appSource.indexOf('function escapeHtml'));
 const generator = appSource.slice(appSource.indexOf('async function generateScheme('), appSource.indexOf('async function copyScheme('));
-async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '', duringGeneration, duringIntent, intent = null } = {}) {
+async function runGeneration(responses, { count = 8, mode = 'custom', selected = preferences, oldScheme = null, requirements = '', duringGeneration, duringIntent, intent = null, reviewer } = {}) {
   const requests = [], saves = [], notifications = [], intents = [], draftOptions = [];
+  const reviews=[];
   const submit = { disabled: false, setAttribute() {}, removeAttribute() {}, textContent: '' };
   const status = {};
   const context = vm.createContext({
     project: { title: '环境监测', scheme: { title: '环境监测', requirements, countMode: mode, functionCount: count, preferences: selected, structured: oldScheme, text: oldScheme ? '原来的方案' : '', status: oldScheme ? 'ready' : 'empty' } },
     requestController: null, requestTask: '', schemeStep: 'input', AbortController, materialImportTasks: new Set(),
-    beginSchemeRun: () => ({...createSchemeRun(),saving(){},finish(){}}),
+    beginSchemeRun: () => ({...createSchemeRun(),saving(){},finish(){}}), SchemeQuality,
+    syncSchemeProgress(){submit.textContent='生成方案';},
     parseDeviceLine, buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages, buildSchemeIntentMessages }, parseJsonResponse: JSON.parse,
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: id => id === 'scheme-preview' ? {replaceChildren(node){status.detail=node.textContent},prepend(node){status.detail=node.textContent}} : status,
     document:{createElement(){return {setAttribute(){}}}},
     async callAi(messages,options) {
+      if(options.task==='scheme-review'){
+        reviews.push({input:JSON.parse(messages[1].content),options});
+        return reviewer?reviewer(messages,reviews.length,context.project):mockReview(messages);
+      }
       if(options.task==='scheme-intent'){
         intents.push({input:JSON.parse(messages[1].content),options});
         duringIntent?.(context.project);
@@ -160,7 +168,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
   assert.equal(submit.disabled, false);
   assert.equal(context.requestController, null);
   assert.equal(context.requestTask, '');
-  return { context, requests, saves, notifications, intents, draftOptions };
+  return { context, requests, saves, notifications, intents, draftOptions, reviews };
 }
 
 let run = await runGeneration([scheme(5), scheme(7)]);
@@ -378,10 +386,20 @@ run=await runGeneration([incompleteSettings,keyboard]);
 assert.equal(run.requests.length,2);
 assert.equal(run.saves.length,1);
 assert.equal(run.context.project.scheme.structured.functionTitles[4],'阈值设置');
-run=await runGeneration([incompleteSettings,scheme(1)]);
+run=await runGeneration([incompleteSettings,scheme(1)],{reviewer:(messages,n)=>mockReview(messages,{fixes:[{
+  index:5,text:n===1?'【调节阈值】正常时长按设置键进入设置模式，短按加键调高、减键调低温度阈值，长按设置键保存并退出。':
+    '【调节阈值】正常时长按设置键进入设置模式，短按逐级调高温度阈值，到顶后回到最低档，长按设置键保存并退出。'
+}]})});
 assert.equal(run.requests.length,2);
 assert.equal(run.saves.length,1,'a rejected wording revision cannot discard the valid original');
 assert.equal(run.context.project.scheme.structured.functionTitles[4],'调节阈值');
+assert.match(run.context.project.scheme.structured.functions[4],/长按设置键进入设置/);
+assert.equal(run.reviews.length,2);
+assert.ok(run.reviews[1].input.checks.some(s=>s.includes('按键数量')));
+assert.doesNotMatch(run.context.project.scheme.structured.functions[4],/加键|减键/);
+assert.equal(run.reviews[0].options.reasoning,true);
+assert.equal(run.reviews[0].input.functions.length,8);
+assert.ok(run.reviews[0].input.checks.some(s=>s.includes('进入参数设置')));
 for(const line of ['自动模式下控制风扇，手动模式下按模式键返回自动','按键可强制常亮，按下返回自动']){
   assert.equal(run.context.schemeClarityIssues({functions:[line]},'可以强制开关灯').length,1);
 }

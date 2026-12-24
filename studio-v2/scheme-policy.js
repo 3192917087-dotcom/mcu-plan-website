@@ -1,7 +1,7 @@
-import { normalizeThresholds, thresholdIssues } from './scheme-thresholds.js?v=20261224-1';
+import { normalizeThresholds, thresholdIssues } from './scheme-thresholds.js?v=20261224-2';
 import { keyActionIssues } from './control-consistency.js?v=20261222-3';
-import { buildDemoPolicy, demoIssues, pumpAction } from './scheme-demo.js?v=20261223-9';
-import { buildPartsSelection, catalogIssues, missingExplicitModels, specifiedCodes, prepareSchemeParts as resolveParts } from './scheme-catalog.js?v=20261224-1';
+import { buildDemoPolicy, demoIssues, pumpAction } from './scheme-demo.js?v=20261224-2';
+import { buildPartsSelection, catalogIssues, missingExplicitModels, specifiedCodes, prepareSchemeParts as resolveParts } from './scheme-catalog.js?v=20261224-2';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -46,7 +46,9 @@ function compact(value) { return String(value || '').replace(/英寸/g,'寸').re
 function distinct(values) { return [...new Set((values || []).map(value => String(value).trim()).filter(Boolean))]; }
 function clauses(text) { return String(text || '').split(/[\n，,。；;]|(?:但是|但|而)(?=(?:使用|采用|用|改用|改为|是))/).map(value => value.trim()).filter(Boolean); }
 function isNegated(clause, index) {
-  return /(?:不要|不用|不做|不使用|不采用|不选(?:择)?|不需要|不依赖|不接入|不连接|不经过|不借助|不能|禁止|避免|无需|而不是|不是)[^，,。；;\n]{0,12}$/.test(clause.slice(0, index));
+  const before=clause.slice(0,index);
+  return /(?:不要|不用|不做|不使用|不采用|不选(?:择)?|不需要|不依赖|不接入|不连接|不经过|不借助|不能|禁止|避免|无需|而不是|不是|不外接|不外置|不另加|不另接|不加装|不允许)[^，,。；;\n]{0,12}$/.test(before) ||
+    (/不\s*$/.test(before) && /^(?:外接|外置|另加|另接|加装|扩展)/.test(clause.slice(index)));
 }
 
 function positiveMention(text, pattern) {
@@ -233,7 +235,8 @@ export function buildSchemePolicy({ title = '', functionCount, countMode, prefer
     requirements: { // only flags, never promote optional or excluded features
       fan: /风扇|调风|风速调节/.test(title) && !positiveMention(title+' '+requirements,/换向|反转|反向送风|双向通风/),
       bin: /垃圾桶/.test(title),
-      feeding: /喂食|投喂|投食|喂养/.test(title),
+      feeding: /喂食|投喂|投食|喂养/.test(title) || positiveMention(requirements,/定时投食|自动投喂|定量投粮|定时投喂|自动喂食/),
+      feedingIndicator: /(?:指示灯|LED|继电器).{0,10}(?:模拟|代替|表示).{0,8}(?:投食|出粮|喂食|投喂)|(?:投食|出粮|投喂).{0,9}(?:只用|仅用|用).{0,6}(?:指示灯|LED|继电器).{0,6}模拟/i.test(requirements),
       offlineLocal: positiveMention(requirements,/(?:断网|掉线|联网失败|网络(?:中断|断开)|离线时|无网络).{0,16}(?:正常|继续|仍|也能|自动|运行|可用|工作|本地|可操作)/),
       watering: /浇水|灌溉|浇花/.test(title+requirements) && !/光照.{0,8}(?:联动|浇水条件)|光照充足|强光|弱光/.test(requirements),
       fillTank: /水箱|水位/.test(title) && positiveMention(requirements+' '+title,/补水|进水/),
@@ -322,13 +325,19 @@ function isConverter(device){
   if(/PCF8591/i.test(model) && /数模转换|DAC/i.test(model+device.role) && !/模数转换|ADC/i.test(model+device.role))return false;
   return ADC_MODEL.test(model) || /^(?:外接|外置|独立|通用)?(?:adc|a\/d|模数转换|模拟数字转换)(?:转换)?(?:器|模块|芯片|板)?(?:[×x*]\d+)?$/i.test(model);
 }
+function excludedModel(text,index){
+  // Only an explicit, adjacent exclusion counts. “不用外接ADC0832，使用
+  // ADS1115” must still report a missing ADS1115.
+  return /(?:不使用|不采用|不需要|无需|禁止|不用|不要|不能|不允许|不|省去|取消|去掉)(?:另行|额外|另加|再加|独立|使用|添加|增加|采用|加装|外接|外置|的|\s)*$/.test(text.slice(Math.max(0,index-24),index));
+}
 function converterClaims(text, devices){
   // XPT2046 touch controllers and a PCF8591 used as a DAC are not extra ADC boards.
   for (const d of devices) {
     const code=compact(d.model).match(/xpt2046|pcf8591/i)?.[0];
     if (code && !isConverter(d)) text=text.replace(new RegExp(code,'gi'),'');
   }
-  return ADC_MODEL.test(compact(text)) || externalAdcMention(text);
+  const normalized=text.replace(/\b(ADC|ADS|MCP|PCF|TLC|XPT|MAX|AD)[ -]+(?=\d)/gi,'$1');
+  return [...normalized.matchAll(new RegExp(ADC_MODEL.source,'gi'))].some(m=>!excludedModel(normalized,m.index)) || externalAdcMention(text);
 }
 function selectedMcu(devices,policy) {
   const chosen=policy.controller;
@@ -337,7 +346,7 @@ function selectedMcu(devices,policy) {
   return actual?.model || (chosen==='auto'?'':chosen);
 }
 const ADC_TERM=/(?:\bADC(?:\d{3,5})?\b|ADC采|ADC转|A\s*\/\s*D(?:转换|采样)?|模数转换|模拟量|模拟(?:转换|电压|信号|输出|输入|采集|采样)|模拟端口|(?:^|[^a-z])AO(?:口|端|输出|信号|采样|采集|引脚|\b)|电阻分压|分压采样)/i;
-const DIGITAL_OUT=/(?:仅|只)?(?:数字量|数字信号|数字输出|开关量|高低电平|比较器|(?:^|[^a-z])DO(?:口|端|信号|输出|引脚|\b)|I2C|I²C|UART|串口输出|自带(?:ADC|模数转换)|内置(?:ADC|模数转换))/i;
+const DIGITAL_OUT=/(?:仅|只)?(?:数字量|数字信号|数字输出|开关量|高低电平|比较器|比较板|(?:^|[^a-z])DO(?:口|端|信号|输出|引脚|\b)|I2C|I²C|UART|串口输出|自带(?:ADC|模数转换)|内置(?:ADC|模数转换))/i;
 const KNOWN_DIGITAL=/(?:HX711|DHT\d+|DS18B20|BH1750|INA2\d\d|MPU6050|MAX3010\d|SHT\d+|AHT\d+|SGP30|HC-?SR0?4)/i;
 const ANALOG_SOURCE=/(?:光敏电阻|热敏电阻|滑动变阻器|电位器|NTC|LM35|TMP36|ACS712|GY-?471|XGZP6847|GP2Y1010|分压式电压|电压(?:检测|采集|采样|传感器)模块|电压传感器)/i;
 const DUAL_SOURCE=/(?:MQ[- ]?\d+|烟雾|气敏|土壤湿度|水位|雨滴|声音|噪[声音]|光照|火焰|气体|浊度|TDS|pH传感器|电导率)/i;
@@ -360,14 +369,15 @@ function analogChannels(text) {
 }
 function adcRequirements(title,requirements){
   const text=title+'\n'+requirements;
+  const forbidden=/(?:不要|不加|不使用|禁止|不用|无需|不需要|不允许|不外接|不外置|不另接|不另加|不接|不增加|不加装|省去|去掉|取消)(?:额外|外置|外接|独立|增加|加装|使用|另加|另接|单独|的|\s)*(?:ADC(?![-\s]*\d)|模数转换|A\s*\/\s*D)/i.test(requirements);
   return {
     requested:requestedAdc(requirements)||requestedAdc(title),
-    external: clauses(text).some(line=>!/备选|对比|候选|举例|仅供参考|替代|代替/.test(line) && positiveMention(line,/(?:外接|外置|独立|扩展)(?:的)?(?:ADC|模数转换|A\/D)/i)),
+    external: !forbidden && clauses(text).some(line=>!/备选|对比|候选|举例|仅供参考|替代|代替/.test(line) && positiveMention(line,/(?:外接|外置|独立|扩展)(?:的)?\s*(?:ADC|模数转换|A\s*\/\s*D)/i)),
 
     separate: /独立(?:的)?(?:ADC0832|转换器)|每路.{0,6}(?:一片|单独|独立)|(?:\d+|[两二三四五六七八])片\s*ADC0832/i.test(text),
     switchOnly: /(?:仅|只)(?:使用|用|需|要|读|采集)?(?:DO|数字量|数字开关量|开关量)|数字开关量检测/i.test(text),
     needed:clauses(text).some(line=>!KNOWN_DIGITAL.test(line) && positiveMention(line,ADC_TERM)),
-    forbidden:/(?:不要|不加|不使用|禁止|不用|无需|不需要)(?:额外|外置|外接|独立|增加|加装|使用|\s)*(?:ADC(?!\d)|模数转换|A\/D)/i.test(requirements),
+    forbidden,
     channels:analogChannels(text),
     bits:Number(text.match(/(\d+)\s*位\s*(?:精度的?)?(?:ADC|模数转换|A\/D)/i)?.[1]||0)
   };
@@ -400,7 +410,8 @@ function adcPlan(result,policy){
     const model=device.model||'', description=model+' '+(device.role||'');
     if(!model || compact(model)===compact(selected) || existing.includes(device) || CLASSIC_51.test(model) || KNOWN_DIGITAL.test(model) || OUTPUT_PART.test(model))continue;
     const label=model.replace(/\s*[×x*]\s*\d+$/i,'').replace(/传感器|模块/g,'');
-    const related=signalLines.filter(line=>label.length>1 && compact(line).includes(compact(label)));
+    const related=signalLines.filter(line=>label.length>1 && compact(line).includes(compact(label)) ||
+      /GL5528|光敏电阻/i.test(model) && /GL5528|光敏电阻|光敏模块|光敏比较板/i.test(line));
     const context=[description,...related].join('\n');
     const analog=positiveMention(context,ADC_TERM);
     if(!analog && (DIGITAL_OUT.test(context)||/仅报警|仅判断|只判断|只做报警|阈值开关/.test(context)))continue;
@@ -569,6 +580,12 @@ function implementationIssues(devices,functions,policy){
      && !/食盆|接料盘|餐盘|接料碗/.test(features)
      && /(?:称重|测得|粮仓|当前|检测到|读取到).{0,8}(?:重量|质量)(?:值)?(?:达到|达到设定|大于等于|超过)目标.{0,12}(?:关|停)/.test(features))
     problems.push('粮仓在出粮时变轻，应按投喂前重量减当前重量达到目标时关闸，不能按粮仓当前重量达到目标停机');
+  // A switch cannot move a gate. A motor driver alone also cannot dispense food.
+  if(needs.feeding && !needs.feedingIndicator && /出粮|出料|开闸|投放饲料|(?:启动|执行|开始|控制|触发|进行|开启).{0,8}(?:投喂|投粮|喂食|投食)/.test(features)) {
+    const actuator=devices.some(d=>!/(?:电机|马达|舵机)驱动(?:板|芯片|模块|器)?|继电器/.test(d.model) &&
+      /舵机|SG90|MG90|MG996|电机|马达|28BYJ|N20|电磁铁|电动推杆|电磁阀|蠕动泵|投食器|投喂器|出粮(?:机构|组件|模块)/i.test(d.model));
+    if(!actuator)problems.push('出粮需要能带动闸门的执行器。继电器或驱动板本身不能出粮。未指定机构时在清单列 SG90，按主控信号转动舵机开闸、达到目标或超时后关闸，移除仅用于出粮的继电器和吸合描述');
+  }
   if(/打火机|(?:移开|靠近|放置|引入|点燃|使用|移除)烟雾源|释放(?:燃气|煤气|天然气|可燃气)|点燃|明火|燃烧纸|香烟|点烟|引燃|向.{0,8}喷(?:洒|射)?(?:酒精|燃气|煤气)|接入市电|直接接入\s*220\s*V/i.test(all))
     problems.push('演示只允许桌面低压模型，烟雾或燃气报警用按键改变阈值跨过当前读数，恢复阈值后解除；删除明火、烟雾源、可燃气和市电操作');
   if(/(?:按键|手动|按下|长按).{0,30}(?:清除|消除|解除|取消|复位).{0,6}(?:满溢|故障|超限|气体|烟雾|火灾|缺水)(?:提示|报警|警报)/.test(features) && !/异常解除后|恢复正常后|故障排除后|仍保留/.test(features))
@@ -595,9 +612,12 @@ function implementationIssues(devices,functions,policy){
         !/水位|液位|浮球|水浸|流量|防干转|缺水保护泵|电流检测|空转保护|储水箱称重|缺水检测|缺水开关|缺水信号/.test(parts))
       problems.push('缺水停泵要独立判断供水是否充足，列出对应检测器件并说明停泵和恢复条件。默认可用水箱浮球开关，不能用土壤湿度判断水箱缺水');
   }
-  if(needs.fillTank && /水泵/.test(models) && /上限|上下限/.test(features) &&
-    !/(?:上限|高水位).{0,18}(?:停泵|停止|断开|关闭|关泵)|(?:停泵|停止补水).{0,12}(?:上限|高水位)/.test(features))
-    problems.push('补水要闭环，低于下限启动，达到上限停止，手动模式也保留上限保护');
+  if(needs.fillTank && /水泵/.test(models)) {
+    const stopAtLimit=/(?:上限|高水位|(?:达到|升至|到达?|不低于|≥|>=)(?:或超过|或高于)?\s*\d+(?:\.\d+)?\s*(?:[%％]|cm|mm|厘米|毫米))(?:(?!不(?:会|再)?停|不关闭|不停泵|禁止停).){0,18}(?:停泵|停止(?:水泵|补水|进水)|断开(?:水泵|继电器)|关闭(?:水泵|进水)|关泵)|(?:停泵|停止补水).{0,12}(?:上限|高水位)/i;
+    if((/上下?限|高水位|水位.{0,12}\d+\s*[%％]/.test(features) && !stopAtLimit.test(features)) ||
+       /手动(?:(?!不能|不得|禁止|不允许|不可|无法|不应).){0,14}(?:忽略|绕过|取消|不受)(?:水位|补水)?上限|手动.{0,18}(?:上限|高水位).{0,6}(?:仍可(?:启泵|开泵|启动|补水)|(?<!不)允许继续(?:补水|抽水|启动)|不停泵|不停止)/.test(features))
+      problems.push('补水要闭环，低于下限启动，达到上限停止，手动模式也保留上限保护');
+  }
   if(needs.manualPump && !manualPumpStop(features))
     problems.push('用户要求手动开关泵，写清按键开泵与再次按键停泵，停泵后保持手动状态，切回自动才恢复自动控制');
   if(needs.parking)problems.push(...gateSequenceIssues(functions,models));
@@ -622,7 +642,7 @@ function implementationIssues(devices,functions,policy){
     !/[a-z]+\s*[-]?\d/i.test(d.role || '')).map(d=>d.model);
   if(generic.length)problems.push('请为以下笼统名称选用常见成品模块，model 写可搜索的型号或具体规格：'+generic.join('、'));
   const listed=codes(models);
-  const missing=distinct([...features.matchAll(PART_CODE)].filter(m=>!listed.has(partKey(m[0]))).map(m=>m[0]));
+  const missing=distinct([...features.matchAll(PART_CODE)].filter(m=>!listed.has(partKey(m[0])) && !excludedModel(features,m.index)).map(m=>m[0]));
   if(missing.length)problems.push('功能点名的型号未在器件清单列出：'+missing.join('、')+'。请补齐实际使用的器件或改正错误型号');
   if(policy.proximityDemo || PIR_PART.test(all)){
     if(PIR_PART.test(all) || !TCRT.test(models) || !TCRT.test(features))

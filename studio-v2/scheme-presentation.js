@@ -16,6 +16,10 @@ const labels = {
   农业与水质:'水质检测',液位与流量:'液位检测',电压与电流:'电量检测',
 };
 const fixed = {
+  P053:'手柄输入',P069:'区域识别',P100:'模拟采集',P106:'电压转换',P115:'电源监测',P132:'交通指示',
+  P157:'直线执行',P163:'电源开关',P178:'移动底盘',P181:'机械臂',P182:'夹持抓取',P183:'直线移动',
+  P184:'皮带输送',P196:'升压供电',P206:'电源滤波',P209:'时钟振荡',P221:'电源接线',P234:'负载测试',
+  P265:'加速度',P269:'冲击检测',P305:'红外测温',P373:'电机驱动',P374:'电机驱动',
   P046:'旋转调节',P051:'遥控接收',P052:'遥控发射',P060:'遥控开关',P066:'短信通知',
   P076:'电平转换',P077:'电平转换',P093:'声音采集',P094:'声音采集',P095:'音频放大',P096:'音频放大',
   P101:'模数转换',P103:'模数转换',P104:'数模转换',P105:'数模转换',P107:'阈值比较',P108:'信号放大',
@@ -56,6 +60,11 @@ function deviceRole({model='',role=''}, title) {
   if(node)return node[1];
   if (/^(主控|单片机主控|核心控制器)/.test(value)||row?.group==='主控板'||(!row && /^(?:STM32|STC(?:8|12|15|89)|AT89|ESP32(?!-CAM)|Arduino|RP2040)/i.test(name))) return '主控';
   if (row?.group==='显示屏'||/OLED|LCD|TFT|数码管|显示屏|点阵屏|墨水屏|彩屏|液晶屏/i.test(name)) return /数码管|点阵/.test(name)?'数字显示':'屏幕';
+  // Name the physical measurement before falling back to the switch or sensor inside the module.
+  if (/浮球/.test(name))return /缺水|低水位|防干转/.test(value)?'缺水检测':'液位检测';
+  if (/超声波|测距/.test(name) && /液位|水位/.test(value))return '液位检测';
+  if (row?.id==='P277')return fixed.P277;
+  if (/点阵模块/.test(name))return '点阵显示';
   if (/HX711|称重模块/i.test(name)) return /粮仓|粮桶/.test(value)?'余粮称重':/食碗|食盆/.test(value)?'食盆称重':'称重';
   if (/继电器|MOS(?:FET|管)|开关驱动/i.test(name)) {
     const load = value.match(/水泵|风扇|风机|电机|水阀|气泵|阀门|加热|灯光|照明|加湿|门锁|补光|排风|补水|灌溉|浇水|雾化|电磁阀/);
@@ -82,6 +91,7 @@ function deviceRole({model='',role=''}, title) {
     if (/模拟.{0,6}(?:锁|门)|开锁|关锁|拒绝/.test(source)) return /红|拒绝|失败/.test(source)?'拒绝提示':'开锁指示';
     if (/报警|警示|超限/.test(value))return '报警指示';
     if (/拒绝|失败/.test(value))return '拒绝提示';
+    if (/灯光提醒|灯光提示|提醒灯|提醒指示|提醒信号/.test(value))return '提醒指示';
     if (/照明|台灯|灯光|亮度|补光|调光/.test(value))return /补光/.test(value)?'补光':'照明';
     return short(value)?value:'状态指示';
   }

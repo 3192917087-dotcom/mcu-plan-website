@@ -54,6 +54,8 @@ for (const [base,suffix] of [
   ['自动模式下，空气温度超过温度上限时启动风扇，回落到该值或以下时停风扇','温度处在两限之间时保持原状态'],
   ['温度超过上限启动风扇，回落到该值或以下时关闭风扇','温度等于上限时保持原状态'],
   ['自动模式下，土壤湿度低于湿度下限时启动水泵，回升到该值或以上时停泵','湿度等于下限时保持原状态'],
+  ['自动模式下空气温度超过设定上限时启动风扇，回落到该值或以下时停风扇','温度处于上限以下时保持原状态'],
+  ['自动模式下土壤湿度低于设定下限时启动水泵，回升到该值或以上时停泵','湿度处于下限以上时保持原状态'],
 ]) {
   const lines=[base+'；'+suffix];
   assert.ok(thresholdIssues(lines).length);
@@ -63,7 +65,12 @@ for (const [base,suffix] of [
   assert.equal(lines[0],base);
   assert.deepEqual(thresholdIssues(lines),[]);
 }
-const distinct=['温度超过上限启动风扇，回落到该值或以下时关闭风扇；水位等于下限时保持原状态'];
+const distinct=[
+  '温度超过上限启动风扇，回落到该值或以下时关闭风扇；水位等于下限时保持原状态',
+  '温度超过上限启动风扇，回落到该值或以下时关闭风扇；水位处于上限以下时保持原状态',
+  '温度超过上限启动风扇，回落到下限或以下时关闭风扇；温度处于上限以下时保持原状态',
+  '温度超过上限启动风扇，回落到该值或以下时关闭风扇；温度处于下限以上时保持原状态',
+];
 const preserved=[...distinct];
 normalizeThresholds(distinct);
 assert.deepEqual(distinct,preserved);
