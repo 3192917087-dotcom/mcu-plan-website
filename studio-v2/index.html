@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#102158">
   <title>雄鸡工作室｜单片机方案与论文</title>
   <link rel="icon" href="studio-mark.svg">
-  <link rel="stylesheet" href="styles.css?v=20261223-30">
+  <link rel="stylesheet" href="styles.css?v=20261224-1">
   <link rel="stylesheet" href="workbench.css?v=20261213-2">
   <link rel="stylesheet" href="intake.css?v=20261217-3">
   <link rel="stylesheet" href="paper-layout.css?v=20261222-3">
@@ -39,6 +39,8 @@
       <div class="topbar-actions">
         <div class="operation-status" id="operation-status" role="status" aria-live="polite" hidden>
           <span class="operation-spinner" aria-hidden="true"></span><span id="operation-status-text">正在处理</span>
+          <span id="scheme-request-time" aria-live="off" hidden></span>
+          <button id="btn-stop-scheme" type="button" hidden>停止生成</button>
         </div>
         <button class="api-connection-pill is-error" id="api-connection-status" type="button" aria-label="API未设置，点击设置" title="点击填写或更换API">
           <span class="api-state-dot" aria-hidden="true"></span><span id="api-connection-text">API 未设置</span>
@@ -177,6 +179,7 @@
                     <details class="multi-select" data-multi-select="cloudPlatforms"><summary><span>云平台</span><strong data-multi-summary>不使用</strong></summary><div class="multi-select-panel"><label><input type="checkbox" value="OneNET">OneNET</label><label><input type="checkbox" value="阿里云IoT">阿里云IoT</label><label><input type="checkbox" value="巴法云">巴法云</label><label><input type="checkbox" value="点灯科技 Blinker">点灯科技 Blinker</label><label><input type="checkbox" value="私有物联网服务器">私有物联网服务器</label></div></details>
                   </div>
                 </section>
+                <p id="scheme-input-error" role="alert" hidden></p>
                 <div class="form-footer"><span class="autosave-note"><span class="save-dot" aria-hidden="true"></span>自动保存</span><button class="button button-primary button-large" type="submit">生成方案</button></div>
               </form>
             </section>
@@ -519,6 +522,6 @@
   <script>if (globalThis.pdfjsLib) globalThis.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';</script>
   <script src="vendor/docx.umd.js"></script>
   <script src="docx-export.js?v=20261223-31"></script>
-  <script type="module" src="app.js?v=20261223-31"></script>
+  <script type="module" src="app.js?v=20261224-1"></script>
 </body>
 </html>

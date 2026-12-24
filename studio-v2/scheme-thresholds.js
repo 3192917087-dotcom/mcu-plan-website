@@ -18,6 +18,12 @@ function channels(line) {
   for(const clause of line.split(/[，,；;。]/)) {
     const names=channelNames(clause);
     const last=parts.at(-1);
+    // "土壤湿度低于45%开泵，湿度达到60%停泵" is a single channel.
+    // Keep explicitly named air humidity and unrelated loads separate.
+    if (last?.name === '土壤湿度' && names.length === 1 && names[0] === '湿度' &&
+        /^\s*(?:当|若)?湿度/.test(clause) && start.test(last.text) && stop.test(clause) &&
+        /水泵|开泵|灌溉/.test(last.text) && /水泵|停泵|关泵|灌溉/.test(clause))
+      names[0] = last.name;
     if(!last || (names.length && names.join('/')!==last.name)) {
       parts.push({name:names.join('/'), text:clause});
     } else last.text+='，'+clause;
@@ -45,12 +51,35 @@ function independentSingleSwitches(line) {
   return switches>0;
 }
 
+// A generated single-point rule can already assign equality to the stop
+// side, then append a contradictory stock "hold" sentence. Remove only
+// that suffix, only for the same measured quantity and an explicit stop.
+function redundantHold(text) {
+  const tail = text.match(/[，,；;。]\s*([^，,；;。]{0,14}?)(?:等于(?:上限|下限|阈值|该值)|(?:处在|处于|位于)?两(?:个)?(?:限|限值|阈值)之间)时?保持(?:原|当前|上次)状态(?:不变)?[。.]?$/);
+  if (!tail) return null;
+  const before = text.slice(0, tail.index);
+  // "土壤湿度低于湿度下限" names one sensor twice. Never collapse an
+  // explicitly separate air humidity channel into the soil reading.
+  const soilOnly = /土壤湿度/.test(before) && !/(?:空气|环境|相对)湿度/.test(before);
+  const subject = soilOnly ? before.replaceAll('土壤湿度','湿度') : before;
+  const label = soilOnly && tail[1] === '土壤湿度' ? '湿度' : tail[1];
+  const names = channelNames(subject);
+  if (names.length !== 1 || /手动|强制|故障|延时/.test(before)) return null;
+  if (soilOnly && /(?:空气|环境|相对)湿度/.test(label)) return null;
+  if (label && (label.match(quantity)?.[0] !== label || channelNames(label)[0] !== names[0])) return null;
+  if (/等于上限/.test(tail[0]) && !before.includes('上限') || /等于下限/.test(tail[0]) && !before.includes('下限')) return null;
+  if (!independentSingleSwitches(subject) || !/(?:或以[上下]|及以[上下]|不高于|不低于|小于等于|大于等于|≤|≥)[^，。；]{0,14}(?:停|关|断开|熄灭)/.test(before)) return null;
+  return before;
+}
+
 export function normalizeThresholds(functions, options={}) {
   // Only repair a stock interval suffix when the actual start AND stop
   // points are present. Never swap setpoints or invent numeric readings.
   for (let i=0;i<functions.length;i++) {
     let text=functions[i];
     if(typeof text!=='string')continue;
+    if (!options.explicitBand && !options.explicitBoundary)
+      functions[i]=text=redundantHold(text) ?? text;
     // Shared alarms should not clear just because one channel recovered.
     if(/任一|或/.test(text) && /蜂鸣器/.test(text) && /报警|鸣响/.test(text)
        && channelNames(text).length>1 && !/各自|分路|独立报警|对应通道/.test(text)) {
@@ -106,6 +135,7 @@ export function thresholdIssues(functions) {
   const all=functions.join(' ');
   for(const line of functions) {
     if(typeof line!=='string')continue;
+    if (redundantHold(line)) issues.add('单一阈值已规定等于时停止，不能再写等于时或两限之间保持原状态。按用户给定的边界保留一个明确动作');
     if(band.test(line)){
       const before=line.slice(0,line.search(band));
       const parts=channels(before).filter(p=>setpoints(p.text).size);

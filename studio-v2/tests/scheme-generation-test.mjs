@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createSchemeRun } from '../ai-runtime.js';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from '../scheme-policy.js';
@@ -136,6 +137,7 @@ async function runGeneration(responses, { count = 8, mode = 'custom', selected =
   const context = vm.createContext({
     project: { title: '环境监测', scheme: { title: '环境监测', requirements, countMode: mode, functionCount: count, preferences: selected, structured: oldScheme, text: oldScheme ? '原来的方案' : '', status: oldScheme ? 'ready' : 'empty' } },
     requestController: null, requestTask: '', schemeStep: 'input', AbortController, materialImportTasks: new Set(),
+    beginSchemeRun: () => ({...createSchemeRun(),saving(){},finish(){}}),
     parseDeviceLine, buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts, Prompts: { buildSchemeMessages, buildSchemeIntentMessages }, parseJsonResponse: JSON.parse,
     captureScheme() {}, renderSchemePreview() {}, renderScheme() {}, nowIso: () => '2026-10-11',
     qs: () => submit, $: id => id === 'scheme-preview' ? {replaceChildren(node){status.detail=node.textContent},prepend(node){status.detail=node.textContent}} : status,
@@ -201,6 +203,7 @@ assert.equal(run.context.project.scheme.status, 'stale');
 assert.ok(run.notifications.some(item => item.kind === 'error' && item.message.includes('明显偏离')));
 
 run = await runGeneration([scheme(8)], { mode: 'random' });
+assert.equal(run.requests.length,1,'自动数量不应因题目关键词少而反复重写八项有效功能');
 assert.ok(run.requests[0].functionCount >= 5 && run.requests[0].functionCount <= 10);
 assert.ok(run.requests.every(request => request.functionCount === run.requests[0].functionCount));
 
@@ -395,6 +398,9 @@ run=await runGeneration([scheme(1),scheme()],{requirements:requestText,intent:br
 assert.equal(run.intents.length,1);
 assert.equal(run.intents[0].options.reasoning,true);
 assert.deepEqual(run.draftOptions.map(o=>o.reasoning),[false,true]);
+assert.equal(run.draftOptions[0].schemeRun,run.draftOptions[1].schemeRun);
+assert.equal(run.intents[0].options.schemeRun,run.draftOptions[0].schemeRun);
+assert.equal(JSON.parse(run.draftOptions[0].compactMessages()[1].content).additionalRequirements,requestText);
 assert.equal(run.intents[0].input.additionalRequirements,requestText);
 assert.equal(run.requests.length,2);
 assert.equal(run.saves.length,1);
@@ -433,6 +439,23 @@ assert.ok(!schemeResultIssues(readOnly,phonePolicy).some(s=>s.includes('未选�
 assert.ok(schemeResultIssues({...readOnly,functions:[...functions.slice(0,7),'用户通过蓝牙连接自制手机APP进行控制']},phonePolicy).some(s=>s.includes('未选择APP')));
 
 const duplicateRelays={devices:[{model:'3.3 V 继电器 ×2',role:'风扇控制'},{model:'3.3 V 继电器 ×2',role:'水泵控制'}],functions:['分别启停风扇和水泵']};
+const conflicting=scheme();
+const pumpPolicy=buildSchemePolicy({title:'温室控制系统',requirements:'土壤湿度低于45%开泵，达到60%停泵，缺水停泵'});
+assert.ok(pumpPolicy.requirements.dryRunProtection);
+assert.ok(Object.values(pumpPolicy.catalog.options).some(name=>name.includes('浮球开关')));
+const pumpPlan={devices:[...conflicting.devices,{model:'5 V 直流水泵',role:'浇水'}],functions:[...functions,'土壤湿度低于缺水保护阈值时立即停止水泵']};
+assert.ok(schemeResultIssues(pumpPlan,pumpPolicy).some(s=>s.includes('独立判断供水')));
+pumpPlan.devices.push({model:'小型干簧管浮球开关（立式）',role:'水箱水位'});
+pumpPlan.functions[pumpPlan.functions.length-1]='水箱浮球检测缺水时立即停泵并禁止手动启动，补水后按湿度恢复控制';
+pumpPlan.functions.push('土壤湿度低于45%且供水箱不缺水时启动水泵，土壤湿度达到60%时停泵');
+assert.ok(!schemeResultIssues(pumpPlan,pumpPolicy).some(s=>s.includes('独立判断供水')));
+assert.equal(buildSchemePolicy({title:'浇水控制',requirements:'不做缺水停泵'}).requirements.dryRunProtection,false);
+conflicting.devices.find(device=>device.model==='按键').model='按键 ×3';
+conflicting.functions[4]='正常运行时短按设置键进入设置，用加键和减键调整温度上限，长按设置键保存退出';
+conflicting.functions[5]='设置模式下短按加键切换自动与手动，手动模式下短按减键启动风扇';
+assert.ok(schemeResultIssues(conflicting,policy).some(msg=>msg.includes('不能同时切换自动与手动')));
+conflicting.functions[5]='正常界面短按加键切换自动与手动，手动模式下短按减键启动风扇';
+assert.deepEqual(schemeResultIssues(conflicting,policy),[]);
 assert.equal(run.context.schemeClarityIssues(duplicateRelays).length,1);
 assert.equal(run.context.schemeClarityIssues(duplicateRelays,'每组双路控制').length,0);
 
@@ -463,4 +486,19 @@ sixKeys.devices.find(d=>d.model==='按键').model='按键 ×5';
 sixKeys.functions[4]='自动模式下长按设置键进入设置模式，加键调高、减键调低温度，确认键保存，取消键放弃，报警时按消音键静音';
 prepareSchemeParts(sixKeys,policy);
 assert.ok(sixKeys.devices.some(d=>d.model==='按键 ×6'));
+const multiKey=scheme();
+multiKey.devices.find(d=>d.model==='按键').model='按键 ×4';
+multiKey.functions[4]='按模式键切换，手动时按风扇键、水泵键、补光键分别控制负载，短按设置键进入调整，加键调高，减键调低，消音键消音';
+prepareSchemeParts(multiKey,policy);
+assert.ok(multiKey.devices.some(d=>d.model==='按键 ×8'));
+const combinedKey=scheme();
+combinedKey.devices.find(d=>d.model==='按键').model='按键 ×3';
+combinedKey.functions=['短按模式键切换模式','短按开键开帘、短按关键关帘、短按停键停机','手动时响应开关键和停键'];
+prepareSchemeParts(combinedKey,policy);
+assert.ok(combinedKey.devices.some(d=>d.model==='按键 ×3'));
+const separateKeys=scheme();
+separateKeys.devices.find(d=>d.model==='按键').model='按键 ×2';
+separateKeys.functions=['短按模式键切换模式','短按开键开灯，短按关键关灯'];
+prepareSchemeParts(separateKeys,policy);
+assert.ok(separateKeys.devices.some(d=>d.model==='按键 ×3'));
 assert.ok(run.context.schemeClarityIssues({functions:['自动模式下，低于下限调亮','手动模式下调节亮度，长按模式键返回自动模式','短按模式键切换上下限，长按模式键保存']}).some(t=>t.includes('从自动进入手动')));

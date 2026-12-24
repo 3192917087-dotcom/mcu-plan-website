@@ -14,13 +14,13 @@ import * as Store from './storage.js?v=20261222-3';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices, isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { schematicPinLookup } from './schematic-evidence.js?v=20261222-3';
-import * as Prompts from './prompts.js?v=20261223-30';
+import * as Prompts from './prompts.js?v=20261224-1';
 import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261223-9';
 import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261222-3';
 import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261222-3';
 import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261223-30';
-import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261223-9';
-import { requestAi, resolveAiProfile, taskFromLabel } from './ai-runtime.js?v=20261223-30';
+import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261224-1';
+import { requestAi, resolveAiProfile, taskFromLabel, createSchemeRun, isContextLimit } from './ai-runtime.js?v=20261224-1';
 import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261223-30';
 import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-30';
 import { allPins, compatiblePins } from './pin-data.js?v=20261223-30';
@@ -40,7 +40,7 @@ import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolvePar
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261223-31';
+const APP_VERSION = '20261224-1';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -715,6 +715,10 @@ function normalizeProject(source, options = {}) {
       }
     }
     if (normalized.paper.factSheet.analyzedAt) normalized.paper.factSheet = applyPowerPolicy(normalized.paper.factSheet, normalized.paper.materials);
+    // Requests only live in the current tab. An old autosave made while a
+    // request was pending must never leave a restored project spinning.
+    if (normalized.scheme.status === 'generating')
+      normalized.scheme.status = normalized.scheme.structured ? 'stale' : 'empty';
     if (normalized.scheme.structured) {
       normalized.scheme.structured.title = sanitizeTechnicalText(normalized.scheme.structured.title);
       normalized.scheme.structured.devices = (normalized.scheme.structured.devices || []).map(normalizeSchemeDevice);
@@ -1223,9 +1227,9 @@ async function importProject(event) {
 function classifyApiFailure(message, status = 0) {
   const text = String(message || '');
   if ([401, 403].includes(status)) return 'API Key无效或没有模型权限';
-  if (status === 402 || /no credits|balance|余额|额度/i.test(text)) return 'API账户余额不足';
-  if (status === 413 || /context|too long|文本过长|token.*limit/i.test(text)) return '本次输入超过模型长度限制';
   if (status === 429) return '请求过于频繁，请稍后继续';
+  if (status === 402 || /no credits|balance|余额|额度/i.test(text)) return 'API账户余额不足';
+  if (isContextLimit(status, text)) return '本次输入超过模型长度限制';
   if (status >= 500) return `AI服务暂时异常（${status}）：${text.slice(0, 180) || '请检查中转站模型名称和上游状态'}`;
   return text || `API请求失败（${status}）`;
 }
@@ -1241,7 +1245,7 @@ async function wait(milliseconds, signal) {
 function paperApiConfig() { return generationApiConfig || loadApiSettings(); }
 function isKimiWorkflow() { return resolveAiProfile(paperApiConfig()).id === 'kimi-k3'; }
 
-async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode = false, signal, requestLabel = '生成内容', configOverride = null, timeoutMs = 0, task = '', schema = null, onPartial = null } = {}) {
+async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode = false, signal, requestLabel = '生成内容', configOverride = null, timeoutMs = 0, task = '', schema = null, onPartial = null, schemeRun = null, optionalReview = false, compactMessages = null } = {}) {
   const config = configOverride || (requestTask === 'paper-generation' ? paperApiConfig() : loadApiSettings());
   const requestTaskType = task || taskFromLabel(requestLabel, jsonMode);
   const quiet = requestTaskType === 'motivation';
@@ -1249,14 +1253,20 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
     reasoning = true;
     timeoutMs = Math.max(timeoutMs, requestTaskType==='hardware'?360000:240000);
   }
-  let lastProgressAt = 0;
+  let lastProgressAt = 0, lastPhase = '';
   try {
     const result = await requestAi(config, guideWriting(messages, requestTaskType), {
       reasoning, maxTokens, jsonMode, signal, requestLabel, timeoutMs, task: requestTaskType,
+      schemeRun, optionalReview, compactMessages,
       schema: schema || (jsonMode ? schemaForTask(requestTaskType, requestLabel) : null),
       onProgress: async progress => {
-        if (Date.now() - lastProgressAt < 1500 && !['complete', 'retrying', 'continuing'].includes(progress.phase)) return;
+        if (Date.now() - lastProgressAt < 1500 && (!schemeRun || lastPhase === progress.phase) && !['complete', 'retrying', 'continuing'].includes(progress.phase)) return;
         lastProgressAt = Date.now();
+        lastPhase = progress.phase;
+        if (schemeRun) {
+          schemeRun.report(requestLabel, progress);
+          return;
+        }
         const phase = { connecting: '正在连接', thinking: '正在分析', writing: '正在输出', retrying: '正在恢复请求', continuing: '正在续写' }[progress.phase] || '已完成';
         if (!quiet) setOperationStatus(progress.phase === 'complete' ? 'success' : 'busy', `${requestLabel}：${phase}`);
         if (project?.paper?.generation && requestTask === 'paper-generation' && !configOverride) {
@@ -1270,19 +1280,20 @@ async function callAi(messages, { reasoning = false, maxTokens = 8192, jsonMode 
     if (!configOverride && config.apiKey === activeApiConfig.apiKey && config.apiUrl === activeApiConfig.apiUrl) updateApiConnectionStatus('success');
     return sanitizeTechnicalText(result.text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim());
   } catch (error) {
-    if (!quiet) setOperationStatus(signal?.aborted ? 'idle' : 'error', `${requestLabel}未完成`);
+    if (!quiet && !schemeRun) setOperationStatus(signal?.aborted ? 'idle' : 'error', `${requestLabel}未完成`);
     if (signal?.aborted) throw signal.reason || error;
     // EMPTY_AI_CONTENT and length failures are handled by the provider adapter, never accepted as finished text.
-    if (error.status) error.message = classifyApiFailure(error.message, error.status);
+    if (error.status && error.code !== 'INPUT_TOO_LONG') error.message = classifyApiFailure(error.message, error.status);
     if (error instanceof TypeError) error.message = '浏览器无法连接该API。请检查接口地址、网络以及厂家是否允许网页跨域调用（CORS）';
     throw error;
   }
 }
 
-async function parseAiJson(raw, { signal, requestLabel = '整理数据', maxTokens = 7000 } = {}) {
+async function parseAiJson(raw, { signal, requestLabel = '整理数据', maxTokens = 7000, schemeRun = null, optionalReview = false } = {}) {
   try {
     return parseJsonResponse(raw);
   } catch (firstError) {
+    if (schemeRun && optionalReview) throw firstError;
     const repairedRaw = await callAi([
       {
         role: 'system',
@@ -1292,7 +1303,7 @@ async function parseAiJson(raw, { signal, requestLabel = '整理数据', maxToke
         role: 'user',
         content: `原返回内容：\n${String(raw || '').slice(0, 48000)}\n\n原解析错误：${firstError.message}`,
       },
-    ], { reasoning: false, maxTokens, jsonMode: true, signal, requestLabel: `${requestLabel}格式修复`, timeoutMs: 80000 });
+    ], { reasoning: false, maxTokens, jsonMode: true, signal, requestLabel: `${requestLabel}格式修复`, timeoutMs: 80000, schemeRun, optionalReview });
     try {
       return parseJsonResponse(repairedRaw);
     } catch (secondError) {
@@ -1476,7 +1487,10 @@ function captureScheme() {
     updateProjectNameFromTitle();
   }
   const next = JSON.stringify({ title: project.scheme.title, requirements: project.scheme.requirements, countMode: project.scheme.countMode, functionCount: project.scheme.functionCount, preferences: project.scheme.preferences });
-  if (previous !== next && project.scheme.status === 'ready') project.scheme.status = 'stale';
+  if (previous !== next) {
+    $('scheme-input-error').hidden = true;
+    if (project.scheme.status === 'ready') project.scheme.status = 'stale';
+  }
   persistProject();
 }
 
@@ -1493,16 +1507,17 @@ function schemeText(structured) {
 function renderSchemePreview() {
   const preview = $('scheme-preview');
   const status = $('scheme-status');
+  const generating = requestTask === 'scheme-generation';
   const structured = project?.scheme?.structured;
   if (!structured) {
     preview.innerHTML = '<p class="placeholder-copy">方案生成后会显示在这里。</p>';
-    status.textContent = project?.scheme?.status === 'generating' ? '正在生成' : '等待生成';
+    status.textContent = generating ? '正在生成' : '等待生成';
     status.className = 'status-badge';
     $('btn-copy-scheme').disabled = true;
     $('btn-download-scheme').disabled = true;
     return;
   }
-  status.textContent = project.scheme.status === 'generating' ? '正在生成新方案' : project.scheme.status === 'stale' ? '旧方案 · 尚未更新' : '方案已生成';
+  status.textContent = generating ? '正在生成新方案' : project.scheme.status === 'stale' ? '旧方案 · 尚未更新' : '方案已生成';
   status.className = `status-badge ${project.scheme.status === 'stale' ? 'is-warning' : 'is-success'}`;
   const view = presentScheme(structured);
   const parts = view.devices.map(d=>'<span title="'+escapeHtml(d.fullModel)+'">'+escapeHtml(deviceText(d))+'</span>').join('、');
@@ -1526,6 +1541,7 @@ function renderSchemePreview() {
 
 function renderScheme() {
   if (!project) return;
+  $('scheme-input-error').hidden = true;
   $('scheme-title-input').value = project.scheme.title ?? project.title ?? '';
   $('scheme-requirements').value = project.scheme.requirements || '';
   qsa('input[name="scheme-count-mode"]').forEach(input => { input.checked = input.value === (project.scheme.countMode || 'random'); });
@@ -1544,6 +1560,59 @@ function renderScheme() {
   setSchemeStep(schemeStep);
 }
 
+function beginSchemeRun(controller) {
+  const run = createSchemeRun();
+  const status = $('operation-status');
+  const clock = $('scheme-request-time');
+  const stop = $('btn-stop-scheme');
+  const regenerate = $('btn-regenerate-scheme');
+  const failure = $('scheme-input-error');
+  const tick = () => { clock.textContent = Math.floor(run.elapsed() / 1000) + ' 秒'; };
+  const cancel = () => controller.abort(new DOMException('已停止生成方案', 'AbortError'));
+  failure.hidden = true;
+  failure.textContent = '';
+  regenerate.disabled = true;
+  stop.disabled = false;
+  stop.addEventListener('click', cancel);
+  status.dataset.scheme = 'true';
+  stop.hidden = clock.hidden = false;
+  tick();
+  const timer = setInterval(tick, 1000);
+  let retryCause = '';
+  run.report = (label, progress) => {
+    let caption = label;
+    if (progress.phase === 'retrying') {
+      retryCause = {
+        INPUT_TOO_LONG: '接口限制输入长度', OUTPUT_TRUNCATED: '模型输出中断',
+        INVALID_JSON: '方案格式不完整', EMPTY_AI_CONTENT: '模型未返回内容',
+        TIMEOUT: '等待超时', INCOMPLETE_STREAM: '连接提前断开', BROKEN_STREAM: '数据接收中断',
+        RETRYABLE_HTTP: progress.status === 429 ? '接口限流' : '接口暂时不可用',
+      }[progress.reason] || '网络中断';
+      caption = retryCause + '，' + (progress.compact ? '精简说明后重试' : Math.ceil(progress.delayMs / 1000) + ' 秒后重试');
+    } else if (progress.phase === 'complete') caption = '正在核对方案条件';
+    else if (progress.phase === 'thinking') caption += ' · 正在分析';
+    else if (progress.phase === 'writing' && progress.text.trim()) caption += ' · 已收到 ' + progress.text.trim().length + ' 字符';
+    else if (progress.attempt) caption = (retryCause || label) + (progress.compact ? ' · 精简重试中' : ' · 重试中');
+    else caption += ' · 连接中';
+    setOperationStatus('busy', caption);
+  };
+  run.saving = () => {
+    stop.disabled = true;
+    setOperationStatus('busy', '正在保存方案');
+  };
+  run.finish = message => {
+    clearInterval(timer);
+    stop.removeEventListener('click', cancel);
+    delete status.dataset.scheme;
+    stop.hidden = clock.hidden = true;
+    regenerate.disabled = false;
+    failure.hidden = !message;
+    failure.textContent = message;
+    setOperationStatus('idle');
+  };
+  return run;
+}
+
 async function generateScheme(event) {
   event?.preventDefault();
   if (materialImportTasks.size) return toast('资料正在读取，请等待完成后再生成', 'info');
@@ -1552,8 +1621,9 @@ async function generateScheme(event) {
   if (!project.scheme.title) return toast('请先填写项目题目', 'error');
   requestController = new AbortController();
   requestTask = 'scheme-generation';
+  const schemeRun = beginSchemeRun(requestController);
+  const previousStatus = project.scheme.status;
   let failureMessage = '';
-  project.scheme.status = 'generating';
   renderSchemePreview();
   const sourceProject = project;
   const settingsStamp = () => {
@@ -1570,7 +1640,7 @@ async function generateScheme(event) {
       ? project.scheme.functionCount
       : Math.min(10, 5 + new Set((project.scheme.title + ' ' + (project.scheme.requirements || '')).match(/报警|预警|温度|湿度|光照|语音|远程|自动|调速|计时|联动|定位|记录|门禁|识别/g) || []).size);
     const {title,requirements,preferences} = sourceProject.scheme;
-    const input = {title,requirements,preferences,functionCount};
+    const input = {title,requirements,preferences,functionCount,countMode:sourceProject.scheme.countMode};
     let policy = buildSchemePolicy(input);
     if (policy.configurationIssues.length) throw new Error(policy.configurationIssues.join('；'));
     const checkSettings = () => {
@@ -1584,7 +1654,7 @@ async function generateScheme(event) {
       try {
         const raw = await callAi(Prompts.buildSchemeIntentMessages(input), {
           task:'scheme-intent', reasoning:true, jsonMode:true, maxTokens:2200,
-          signal:requestController.signal, requestLabel:'理解方案附加要求', timeoutMs:60000,
+          signal:requestController.signal, requestLabel:'正在梳理附加要求', schemeRun,
         });
         requirementBrief = normalizeSchemeBrief(parseJsonResponse(raw),title,requirements);
       } catch (error) {
@@ -1604,11 +1674,13 @@ async function generateScheme(event) {
     // 新方案在数量和配置全部合格后才保存。重试沿用同一规划数量，
     // 不截掉多出的功能，也不让配套项占用用户指定的名额。
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const requestLabel = attempt ? '方案功能校验' : '方案生成';
+      if (!schemeRun.draftsLeft || schemeRun.timeLeft() < (reviewCandidate ? 4000 : 1000)) break;
+      const requestLabel = reviewCandidate ? '正在完善方案细节' : attempt ? '方案功能校验' : '正在生成方案';
+      submit.textContent = reviewCandidate ? '正在完善方案细节' : attempt ? '正在修正方案' : '正在生成方案';
       const maxTokens = policy.functionCount > 12 ? 7000 : 5000;
       let result;
       try {
-        const raw = await callAi(Prompts.buildSchemeMessages({
+        const parameters = {
           title: project.scheme.title,
           requirements: project.scheme.requirements,
           functionCount: policy.functionCount,
@@ -1618,8 +1690,14 @@ async function generateScheme(event) {
           // Rebuild the last attempt from the inputs and the specific constraints.
           previousResult: attempt===2 ? null : previousResult,
           qualityGuard: validationIssues.join('；'),
-        }), { reasoning: Boolean(requirementBrief && attempt>0), maxTokens, jsonMode: true, signal: requestController.signal, requestLabel });
-        result = await parseAiJson(raw, { signal: requestController.signal, requestLabel, maxTokens });
+        };
+        const request = { signal:requestController.signal, requestLabel, maxTokens, schemeRun, optionalReview:!!reviewCandidate };
+        const compactMessages = () => Prompts.buildSchemeMessages({...parameters, compact:true});
+        const raw = await callAi(reviewCandidate ? compactMessages() : Prompts.buildSchemeMessages(parameters), {
+          ...request, task:'scheme', reasoning:Boolean(requirementBrief && attempt>0), jsonMode:true,
+          compactMessages:reviewCandidate ? null : compactMessages,
+        });
+        result = await parseAiJson(raw, request);
       } catch(error) {
         // Failure of an optional wording or catalogue revision must not discard a valid plan.
         if (!reviewCandidate || requestController.signal.aborted || error?.name==='AbortError') throw error;
@@ -1652,24 +1730,36 @@ async function generateScheme(event) {
       if (missing.length) validationIssues.push('选型表中未找到“'+missing.join('、')+'”。优先从 catalog.options 选同规格、同用途的器件，保持原有题目和所有功能，不能改变用户指定型号或擅自改动电压和通道数。');
       previousResult = candidate;
     }
+    checkSettings();
     structured ||= reviewCandidate?.result;
     if (!structured) {
       const message = validationIssues.filter(issue=>!issue.includes('catalog.options')).slice(0,3).join('；');
       throw new Error('方案需要调整。'+(message || '请核对题目与指定器件能否配合使用'));
     }
-    project.scheme.structured = structured;
-    project.scheme.text = schemeText(project.scheme.structured);
-    project.scheme.status = 'ready';
-    project.scheme.generatedAt = nowIso();
-    await persistProject({ immediate: true });
+    schemeRun.saving();
+    const { structured:oldPlan, text:oldText, generatedAt:oldDate } = sourceProject.scheme;
+    try {
+      Object.assign(sourceProject.scheme, { structured, text:schemeText(structured), status:'ready', generatedAt:nowIso() });
+      await persistProject({ immediate: true });
+    } catch (error) {
+      Object.assign(sourceProject.scheme, {structured:oldPlan, text:oldText, generatedAt:oldDate});
+      throw error;
+    }
     schemeStep = 'result';
     renderScheme();
     toast('方案已生成', 'success');
   } catch (error) {
-    sourceProject.scheme.status = sourceProject.scheme.structured ? 'stale' : 'empty';
-    failureMessage=error.message || '方案生成失败，请重试';
-    toast(failureMessage, 'error');
+    const cancelled = requestController.signal.aborted;
+    sourceProject.scheme.status = cancelled && settingsStamp() === startedWith
+      ? previousStatus : sourceProject.scheme.structured ? 'stale' : 'empty';
+    if (cancelled) {
+      toast(sourceProject.scheme.structured ? '已停止，保留原方案' : '已停止生成，填写内容已保留', 'info');
+    } else {
+      failureMessage=error.message || '方案生成失败，请重试';
+      toast(failureMessage, 'error');
+    }
   } finally {
+    schemeRun.finish(failureMessage);
     requestController = null;
     requestTask = '';
     submit.disabled = false;

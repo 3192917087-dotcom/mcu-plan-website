@@ -247,7 +247,27 @@ svg {
   font-weight: 750;
   white-space: nowrap;
 }
-.operation-status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.operation-status #operation-status-text { overflow: hidden; text-overflow: ellipsis; }
+.operation-status[data-scheme] {
+  max-width: min(510px, calc(100vw - 24px));
+  padding: 5px 6px 5px 14px;
+  color: var(--primary);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  white-space: normal;
+  border-radius: 15px;
+}
+.operation-status[data-scheme] #operation-status-text { line-height: 1.5; overflow-wrap: anywhere; text-wrap: balance; }
+#scheme-request-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+#btn-stop-scheme {
+  flex: none; min-height: 34px; padding: 0 11px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-subtle); font: inherit; color: var(--text);
+}
+#btn-stop-scheme:hover { background: var(--primary-soft); color: var(--primary); }
+#scheme-input-error { margin: 0; font-size: 14px; color: var(--danger); line-height: 1.7; overflow-wrap: anywhere; }
+@media (pointer: coarse) { #btn-stop-scheme { min-height: 44px; } }
 .operation-status.is-success { color: var(--success); border-color: #b9ddcd; background: #eef8f3; }
 .operation-status.is-error { color: var(--danger); border-color: #edc6c0; background: #fff4f2; }
 .operation-spinner { width: 13px; height: 13px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: operation-spin .72s linear infinite; }

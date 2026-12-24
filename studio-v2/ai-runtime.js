@@ -29,8 +29,14 @@ export function taskFromLabel(label = '', jsonMode = false) {
 }
 
 export function requestPolicy(config, options = {}) {
-  const profile = resolveAiProfile(config, options.reasoning);
   const task = options.task || taskFromLabel(options.requestLabel, options.jsonMode);
+  const scheme = task === 'scheme' || task === 'scheme-intent' || (task === 'json-repair' && !!options.schemeRun);
+  // Intent extraction and correcting a few controls are small structured tasks.
+  // A long thinking pass can consume the entire output budget before the first
+  // visible token. Use the selected chat model for all DeepSeek scheme steps.
+  const directScheme = scheme && resolveAiProfile(config).id === 'deepseek';
+  const reasoning = !directScheme && !!options.reasoning;
+  const profile = resolveAiProfile(config, reasoning);
   const finalTokens = Math.min(32768, Math.max(256, Number(options.maxTokens) || 8192));
   const kimi = profile.id === 'kimi-k3';
   const deepseek = profile.id === 'deepseek';
@@ -40,18 +46,31 @@ export function requestPolicy(config, options = {}) {
   // room on the first call to avoid paying for the same review twice.
   const reasoningReserve = deepseek && (task === 'audit' || task === 'chapter') ? 24576
     : deepseek && ['hardware','brief'].includes(task) ? 16384 : high ? 8192 : 4096;
-  const timeoutMs = kimi
+  const schemeLimit = task === 'scheme-intent' ? 15000 : options.optionalReview ? 12000 : finalTokens > 5000 ? 45000 : 35000;
+  const timeoutMs = scheme ? Math.min(Number(options.timeoutMs) || schemeLimit, schemeLimit) : kimi
     ? ({ connection: 45000, motivation: 45000, chapter: 300000, audit: 240000, brief: 240000 }[task] || 180000)
     : Number(options.timeoutMs) || (deepseek && (task==='audit'||(longText && options.reasoning)) ? 480000
       : deepseek && (longText||['hardware','brief'].includes(task)) ? 360000 : options.reasoning ? 240000 : 180000);
   return {
-    ...profile, task, finalTokens,
+    ...profile, task, finalTokens, reasoning, scheme,
     effort: high ? 'high' : 'low',
     completionTokens: kimi ? Math.min(65536, Math.max(4096, finalTokens + reasoningReserve)) :
-      deepseek && options.reasoning ? Math.min(65536, finalTokens + reasoningReserve) : finalTokens,
-    timeoutMs, idleTimeoutMs: kimi ? 90000 : timeoutMs,
+      deepseek && reasoning ? Math.min(65536, finalTokens + reasoningReserve) : finalTokens,
+    timeoutMs, idleTimeoutMs: scheme ? Math.min(20000, timeoutMs) : kimi ? 90000 : timeoutMs,
     // Optional interpretation can fall back to the original user text.
-    attempts: task === 'scheme-intent' ? 1 : kimi ? 3 : 2, stream: kimi || (deepseek && longText),
+    attempts: task === 'scheme-intent' || options.optionalReview ? 1 : scheme ? 2 : kimi ? 3 : 2,
+    stream: kimi || (deepseek && (longText || scheme)),
+  };
+}
+
+// One shared limit per click, including transport retries, optional revisions
+// and any format repair. The optional brief is allowed only once, separately.
+export function createSchemeRun(now = Date.now) {
+  const start = now();
+  return {
+    elapsed: () => Math.max(0, now() - start),
+    timeLeft: () => Math.max(0, 75000 - (now() - start)),
+    briefsLeft: 1, draftsLeft: 3,
   };
 }
 
@@ -119,9 +138,9 @@ export function buildAiPayload(config, messages, options = {}, policy = requestP
   } else {
     payload.max_tokens = policy.finalTokens;
     if (policy.id === 'deepseek') {
-      payload.thinking = { type: options.reasoning ? 'enabled' : 'disabled' };
+      payload.thinking = { type: policy.reasoning ? 'enabled' : 'disabled' };
       payload.max_tokens = policy.completionTokens;
-      if (options.reasoning) payload.reasoning_effort = 'high';
+      if (policy.reasoning) payload.reasoning_effort = 'high';
       else payload.temperature = 0.35;
       if (options.jsonMode) payload.messages = deepseekJsonMessages(messages, options.schema);
     } else if (policy.id === 'moonshot' || policy.id === 'zhipu') {
@@ -138,6 +157,25 @@ export function buildAiPayload(config, messages, options = {}, policy = requestP
 
 export class AiRequestError extends Error {
   constructor(message, code, details = {}) { super(message); this.name = 'AiRequestError'; this.code = code; Object.assign(this, details); }
+}
+
+export function isContextLimit(status, message) {
+  return status === 413 || ([400, 422].includes(status) &&
+    /context[_ -]?(?:length|window|size)|maximum context|exceed.*context|(?:input|prompt|request|messages?|text).{0,50}(?:too long|too large|exceed|token limit)|(?:输入|上下文|请求|文本).{0,20}(?:过长|超长|超过|超出)/i.test(String(message || '')));
+}
+
+// A lost final SSE frame or trailing whitespace can follow an already closed
+// object. Never invent missing braces, use reasoning, or salvage half a list.
+function closedSchemeJson(text, schema) {
+  if (!text) return false;
+  try {
+    const value = JSON.parse(text);
+    return Array.isArray(value?.devices) && value.devices.length > 0 &&
+      value.devices.every(d => typeof d?.model === 'string' && d.model.trim()) &&
+      Array.isArray(value.functions) && value.functions.length > 0 &&
+      value.functions.every(f => typeof f === 'string' && f.trim()) &&
+      validateJsonShape(value, schema).length === 0;
+  } catch { return false; }
 }
 
 const flatten = value => typeof value === 'string' ? value : Array.isArray(value)
@@ -257,13 +295,23 @@ export async function requestAi(config, messages, options = {}, dependencies = {
   const onProgress = options.onProgress || (() => {});
   const policy = requestPolicy(config, options);
   const payload = buildAiPayload(config, messages, options, policy);
+  const run = policy.scheme ? options.schemeRun || createSchemeRun() : null;
+  const counter = policy.task === 'scheme-intent' ? 'briefsLeft' : 'draftsLeft';
+  const canRecoverScheme = policy.task === 'scheme' && options.jsonMode && policy.id === 'deepseek';
+  let compact = false;
   let prefix = '', continued = false, lastError;
   for (let attempt = 0; attempt < policy.attempts; attempt++) {
     if (signal?.aborted) throw signal.reason || new DOMException('已暂停', 'AbortError');
+    if (run) {
+      if (run.timeLeft() <= 0) throw new AiRequestError('本轮方案等待时间已到，已停止请求，请稍后重试', 'TIMEOUT');
+      if (run[counter] <= 0) throw new AiRequestError('本轮请求次数已用完，已停止重试', 'SCHEME_REQUEST_LIMIT');
+      run[counter]--;
+    }
     const controller = new AbortController();
     const abort = () => controller.abort(signal.reason || new DOMException('已暂停', 'AbortError'));
     signal?.addEventListener('abort', abort, { once: true });
-    const attemptTimeout = !attempt || policy.id === 'deepseek' ? policy.timeoutMs : policy.id === 'kimi-k3'
+    const attemptTimeout = run ? Math.min(policy.timeoutMs, run.timeLeft()) :
+      !attempt || policy.id === 'deepseek' ? policy.timeoutMs : policy.id === 'kimi-k3'
       ? Math.min(120000, policy.timeoutMs) : Math.max(45000, Math.min(120000, Math.round(policy.timeoutMs * 0.72)));
     let idleTimer;
     const resetIdle = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => controller.abort(new DOMException('AI长时间未返回数据', 'TimeoutError')), policy.idleTimeoutMs); };
@@ -272,7 +320,8 @@ export async function requestAi(config, messages, options = {}, dependencies = {
     let partialText = '';
     let retryDelay = 0;
     try {
-      await onProgress({ phase: attempt ? (continued ? 'continuing' : 'retrying') : 'connecting', text: prefix, attempt, profile: policy.id });
+      await onProgress({ phase: attempt && !policy.scheme ? (continued ? 'continuing' : 'retrying') : 'connecting',
+        text: prefix, attempt, profile: policy.id, compact });
       const response = await fetchRequest(config.apiUrl, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
         body: JSON.stringify({ ...payload, messages: privateSafeMessages(payload.messages) }), signal: controller.signal,
@@ -282,24 +331,48 @@ export async function requestAi(config, messages, options = {}, dependencies = {
         const raw = await response.text();
         let data; try { data = JSON.parse(raw); } catch { data = {}; }
         const message = data?.error?.message || data?.message || raw.slice(0, 300);
-        if (response.status === 400 && /temperature/i.test(message) && Object.hasOwn(payload, 'temperature') && policy.id !== 'kimi-k3') {
+        if (policy.scheme && isContextLimit(response.status, message)) {
+          throw new AiRequestError('本次输入超出接口长度限制，已保留填写内容。请精简重复资料后重试', 'INPUT_TOO_LONG', { status: response.status });
+        } else if (policy.scheme && response.status === 400 && payload.stream && /stream.{0,30}(?:not supported|unsupported|不支持)|不支持.{0,10}流式/i.test(message)) {
+          payload.stream = false; retryDelay = 300;
+        } else if (response.status === 400 && /temperature/i.test(message) && Object.hasOwn(payload, 'temperature') && policy.id !== 'kimi-k3') {
           delete payload.temperature; retryDelay = 300;
         } else if ([408, 425, 429, 500, 502, 503, 504].includes(response.status)) {
           const retryAfter = response.headers.get('retry-after');
           const retryMs = retryAfter && /^\d+(\.\d+)?$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
-          retryDelay = Math.min(45000, Math.max(3000 * 2 ** attempt + Math.random() * 1000, retryMs || 0));
+          retryDelay = Math.max(3000 * 2 ** attempt + Math.random() * 1000, retryMs || 0);
+          if (!run) retryDelay = Math.min(45000, retryDelay);
         } else throw new AiRequestError(message || `API请求失败（${response.status}）`, 'HTTP_ERROR', { status: response.status });
         throw new AiRequestError(message || 'AI服务暂时繁忙', 'RETRYABLE_HTTP', { status: response.status });
       }
-      const result = policy.stream ? await readAiStream(response, {
-        signal: controller.signal, onActivity: resetIdle,
-        onProgress: async progress => { partialText = progress.text; await onProgress({ ...progress, text: prefix + progress.text, attempt, profile: policy.id }); },
-      }) : readAiResult(await response.json());
+      let result;
+      try {
+        result = payload.stream ? await readAiStream(response, {
+          signal: controller.signal, onActivity: resetIdle,
+          onProgress: async progress => {
+            partialText = progress.text;
+            if (run && partialText.length >= 256 && !partialText.trim())
+              throw new AiRequestError('模型只返回了空白内容', 'EMPTY_AI_CONTENT');
+            await onProgress({ ...progress, text: prefix + progress.text, attempt, profile: policy.id });
+          },
+        }) : readAiResult(await response.json());
+      } catch (error) {
+        if (!canRecoverScheme || signal?.aborted ||
+            !(error.code === 'INCOMPLETE_STREAM' || error instanceof TypeError || controller.signal.aborted) ||
+            !closedSchemeJson(partialText, options.schema)) throw error;
+        result = { text: partialText, finishReason: 'stop', message: { role: 'assistant', content: partialText }, recovered: true };
+      }
+      if (policy.scheme && options.jsonMode) {
+        result.text = result.text.trim().replace(/^\x60{3}(?:json)?\s*(\{[\s\S]*\})\s*\x60{3}$/i, '$1');
+      }
       partialText = result.text;
       const stitch = policy.id==='deepseek' ? joinChapterContinuation : mergeContinuation;
       const combined = prefix ? stitch(prefix, result.text) : result.text;
       if (policy.id === 'kimi-k3' && !result.finishReason) throw new AiRequestError('AI没有返回完成标记，已保留当前草稿', 'INCOMPLETE_STREAM', { partialText: combined });
-      if (result.finishReason === 'length') {
+      if (result.finishReason === 'length' && canRecoverScheme && closedSchemeJson(combined, options.schema)) {
+        result.recovered = true;
+      } else if (result.finishReason === 'length') {
+        if (policy.scheme) throw new AiRequestError('方案输出达到上限，未收到完整内容，已停止本轮生成', 'OUTPUT_TRUNCATED', { partialText: combined });
         if (policy.id === 'kimi-k3') {
           payload.max_completion_tokens = Math.min(65536, Math.max(payload.max_completion_tokens * 2, payload.max_completion_tokens + 8192));
           payload.reasoning_effort = 'low';
@@ -338,7 +411,7 @@ export async function requestAi(config, messages, options = {}, dependencies = {
         } else payload[Object.hasOwn(payload, 'max_completion_tokens') ? 'max_completion_tokens' : 'max_tokens'] = Math.min(32768, policy.finalTokens * 2);
         throw new AiRequestError('AI输出达到长度上限，正在增加额度恢复完整内容', 'OUTPUT_TRUNCATED', { partialText: combined });
       }
-      if (result.finishReason && result.finishReason !== 'stop') throw new AiRequestError(`AI未完成正文输出（${result.finishReason}）`, 'UNEXPECTED_FINISH', { partialText: combined });
+      if (!result.recovered && result.finishReason && result.finishReason !== 'stop') throw new AiRequestError(`AI未完成正文输出（${result.finishReason}）`, 'UNEXPECTED_FINISH', { partialText: combined });
       if (!result.text.trim()) throw new AiRequestError('AI没有返回最终文本', 'EMPTY_AI_CONTENT', { partialText: prefix });
       if (options.jsonMode && ['kimi-k3', 'deepseek'].includes(policy.id)) {
         let value;
@@ -353,19 +426,32 @@ export async function requestAi(config, messages, options = {}, dependencies = {
     } catch (error) {
       if (signal?.aborted) throw signal.reason || error;
       const timedOut = controller.signal.aborted;
-      if (error instanceof SyntaxError) error = new AiRequestError('AI返回的数据不完整，正在恢复请求', 'INVALID_JSON', { partialText: prefix + partialText });
-      if (timedOut) error = new AiRequestError('AI等待超时，已保留当前进度，可以继续生成', 'TIMEOUT', { partialText: prefix + partialText });
+      if (error instanceof SyntaxError) error = new AiRequestError('AI返回的数据不完整', 'INVALID_JSON', { partialText: prefix + partialText });
+      if (timedOut) error = new AiRequestError(policy.scheme ? '生成方案等待超时，已停止本轮请求，请稍后重试' : 'AI等待超时，已保留当前进度，可以继续生成', 'TIMEOUT', { partialText: prefix + partialText });
+      if (run && ['INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code))
+        error.message = '连接中断，未收到完整方案，请稍后重试';
+      if (run && error.code === 'INVALID_JSON') error.message = '模型返回的方案格式不完整，请重新生成';
       if (partialText && !error.partialText) error.partialText = prefix + partialText;
       lastError = error;
-      const retryable = timedOut || error instanceof TypeError || ['RETRYABLE_HTTP', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON', 'INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code);
+      const useCompact = policy.task === 'scheme' && !compact && options.compactMessages &&
+        ['INPUT_TOO_LONG', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON'].includes(error.code);
+      const retryable = timedOut || error instanceof TypeError || useCompact || ['RETRYABLE_HTTP', 'EMPTY_AI_CONTENT', 'OUTPUT_TRUNCATED', 'INVALID_JSON', 'INCOMPLETE_STREAM', 'BROKEN_STREAM'].includes(error.code);
       if (!retryable || attempt + 1 === policy.attempts) throw error;
-      if (policy.id === 'kimi-k3') payload.reasoning_effort = 'low';
+      retryDelay ||= policy.scheme ? (timedOut ? 1500 : 500) : timedOut ? 5000 : 1200;
+      if (run && (!run[counter] || run.timeLeft() < retryDelay + 3000)) throw error;
+      if (useCompact) {
+        compact = true;
+        payload.messages = buildAiPayload(config, options.compactMessages(), options, policy).messages;
+      }
+      if (policy.scheme && policy.id === 'deepseek') {
+        if (error.code === 'OUTPUT_TRUNCATED' && partialText.trim()) payload.max_tokens = Math.min(12288, Math.max(policy.finalTokens, 8192));
+        if (error instanceof TypeError || ['BROKEN_STREAM','INCOMPLETE_STREAM'].includes(error.code)) payload.stream = false;
+      } else if (policy.id === 'kimi-k3') payload.reasoning_effort = 'low';
       else if (policy.id === 'deepseek' && options.jsonMode && ['EMPTY_AI_CONTENT', 'INVALID_JSON'].includes(error.code)) {
         payload.messages = deepseekJsonMessages(messages, options.schema, true);
       }
-      await onProgress({ phase: 'retrying', text: error.partialText || '', attempt: attempt + 1, reason: error.code, profile: policy.id });
-      // Do not create overlapping upstream requests by instantly retrying a timed-out long write.
-      retryDelay ||= timedOut ? 5000 : 1200;
+      await onProgress({ phase: 'retrying', text: error.partialText || '', attempt: attempt + 1,
+        reason: error.code || 'NETWORK', status: error.status, delayMs: retryDelay, compact, profile: policy.id });
     } finally {
       clearTimeout(hardTimer); clearTimeout(idleTimer); signal?.removeEventListener('abort', abort);
     }

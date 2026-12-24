@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {buildSchemePolicy,completeSchemeAdc,prepareSchemeParts,schemeResultIssues} from '../scheme-policy.js';
 import {buildSchemeIntentMessages,buildSchemeMessages} from '../prompts.js';
 import {parseDeviceLine} from '../hardware-models.js';
-import {buildAiPayload} from '../ai-runtime.js';
+import {createSchemeRun, requestAi} from '../ai-runtime.js';
 import {AI_SCHEMAS} from '../ai-schemas.js';
 import '../github-config.js';
 
@@ -66,6 +66,7 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
   let intent=null;
   let error='';
   const ctx=vm.createContext({project,requestController:null,requestTask:'',schemeStep:'input',AbortController,materialImportTasks:new Set(),
+    beginSchemeRun:()=>({...createSchemeRun(),saving(){},finish(){}}),
     parseDeviceLine,buildSchemePolicy,schemeResultIssues,completeSchemeAdc,prepareSchemeParts,Prompts:{buildSchemeIntentMessages,buildSchemeMessages},parseJsonResponse:JSON.parse,captureScheme(){},renderSchemePreview(){},renderScheme(){},
     nowIso:()=>'',qs:()=>({setAttribute(){},removeAttribute(){}}),$:()=>({replaceChildren(){},prepend(){}}),document:{createElement:()=>({setAttribute(){}})},parseAiJson:async raw=>JSON.parse(raw),schemeText:JSON.stringify,
     persistProject:async()=>{},toast:(msg,kind)=>{if(kind==='error')error=msg;},
@@ -80,18 +81,20 @@ async function run([id,title,controller,requirements,communicationMode='auto']){
         attempts.push(old);
         return JSON.stringify(old.raw);
       }
-      if(fatal || ++calls>ids.length*4)throw Error('停止测试');
+      if(fatal)throw Error('停止测试');
       const task=isIntent?'scheme-intent':'scheme';
-      const body=buildAiPayload({...config,provider:'deepseek'},messages,{...opts,task,schema:opts.schema||AI_SCHEMAS[task]});
-      const res=await fetch(config.apiUrl,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
-        body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(95000)});
-      if(!res.ok){fatal=true;throw Error('DeepSeek HTTP '+res.status);}
-      const response=await res.json();
-      const data=response.choices[0].message.content;
+      const response=await requestAi({...config,provider:'deepseek',apiKey:key},messages,
+        {...opts,task,schema:opts.schema||AI_SCHEMAS[task]}, {fetch:async(url,init)=>{
+          if(fatal || url!==config.apiUrl || ++calls>ids.length*4)throw Error('停止测试');
+          const res=await fetch(url,{...init,redirect:'error'});
+          if([401,402,403,429].includes(res.status))fatal=true;
+          return res;
+        }});
+      const data=response.text;
       if(data.includes(key))throw Error('异常返回，已忽略');
       const raw=JSON.parse(data);
       if(isIntent){
-        intent={raw,model:body.model,tokens:response.usage?.total_tokens};
+        intent={raw,model:config.chatModel,tokens:response.usage?.total_tokens};
         return data;
       }
       attempts.push({raw,issues:schemeResultIssues(raw,buildSchemePolicy({title,requirements,preferences,functionCount:6})),tokens:response.usage?.total_tokens});

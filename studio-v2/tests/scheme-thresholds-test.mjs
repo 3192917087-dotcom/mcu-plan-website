@@ -17,6 +17,7 @@ prepareSchemeParts(result,policy);
 assert.deepEqual(result.functions,clean);
 assert.deepEqual(thresholdIssues(clean),[]);
 const untouched=[
+ '自动模式下，土壤湿度低于45%时启动水泵，湿度达到60%时停止水泵，两限之间保持原状态',
  '温度高于上限启动风扇、低于下限停止；土壤湿度低于下限启动水泵、达到上限停止，处于两限之间保持原状态',
  '低于下限启动水泵，达到上限停止；湿度处于两限之间时保持原状态，手动模式下不自动启停',
  '温度高于32℃启动风扇，低于27℃停止风扇，两限之间保持原状态',
@@ -49,6 +50,23 @@ for(const text of [
  assert.deepEqual(lines[0].match(/\d+/g),text.match(/\d+/g));
 }
 const explicit=[original];
+for (const [base,suffix] of [
+  ['自动模式下，空气温度超过温度上限时启动风扇，回落到该值或以下时停风扇','温度处在两限之间时保持原状态'],
+  ['温度超过上限启动风扇，回落到该值或以下时关闭风扇','温度等于上限时保持原状态'],
+  ['自动模式下，土壤湿度低于湿度下限时启动水泵，回升到该值或以上时停泵','湿度等于下限时保持原状态'],
+]) {
+  const lines=[base+'；'+suffix];
+  assert.ok(thresholdIssues(lines).length);
+  normalizeThresholds(lines,{explicitBoundary:true});
+  assert.equal(lines[0],base+'；'+suffix);
+  normalizeThresholds(lines);
+  assert.equal(lines[0],base);
+  assert.deepEqual(thresholdIssues(lines),[]);
+}
+const distinct=['温度超过上限启动风扇，回落到该值或以下时关闭风扇；水位等于下限时保持原状态'];
+const preserved=[...distinct];
+normalizeThresholds(distinct);
+assert.deepEqual(distinct,preserved);
 normalizeThresholds(explicit,{explicitBoundary:true});
 assert.match(explicit[0],/降到上限以下停止/);
 const requested=[original];
@@ -56,6 +74,7 @@ normalizeThresholds(requested,{explicitBand:true});
 assert.equal(requested[0],original);
 assert.ok(thresholdIssues(requested).length);
 for(const [text,part] of [
+ ['土壤湿度低于45%启动水泵，空气湿度达到60%停止水泵，两限之间保持原状态',/分别写启动/],
  ['温度超过30℃启动风扇，低于35℃停止风扇，中间保持原状态',/重叠/],
  ['土壤湿度小于等于35%开泵，大于等于35%停泵',/重叠/],
  ['温度高于下限启动风扇，低于上限停止风扇',/重叠/],

@@ -203,6 +203,7 @@ export function buildPartsSelection(title, requirements, policy, selection = spe
     if (/低功耗蓝牙|\bBLE\b/i.test(text))preferred.add('P056');
   }
   if (policy.demo.callsForPump)preferred.add('P164');
+  if (policy.requirements?.dryRunProtection) preferred.add('P349');
   if (policy.proximityDemo)preferred.add('P235');
   if (policy.demo.lightDemo) preferred.add('P136');
   if (policy.demo.powered && !policy.demo.serialLight) preferred.add('P137');

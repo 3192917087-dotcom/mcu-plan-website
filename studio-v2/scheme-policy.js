@@ -1,7 +1,7 @@
-import { normalizeThresholds, thresholdIssues } from './scheme-thresholds.js?v=20261223-9';
+import { normalizeThresholds, thresholdIssues } from './scheme-thresholds.js?v=20261224-1';
 import { keyActionIssues } from './control-consistency.js?v=20261222-3';
 import { buildDemoPolicy, demoIssues, pumpAction } from './scheme-demo.js?v=20261223-9';
-import { buildPartsSelection, catalogIssues, missingExplicitModels, specifiedCodes, prepareSchemeParts as resolveParts } from './scheme-catalog.js?v=20261223-9';
+import { buildPartsSelection, catalogIssues, missingExplicitModels, specifiedCodes, prepareSchemeParts as resolveParts } from './scheme-catalog.js?v=20261224-1';
 
 // 仅用于新方案生成；不改变历史方案、论文资料或论文写作规则。
 const CLOUD_NAMES = [
@@ -46,7 +46,7 @@ function compact(value) { return String(value || '').replace(/英寸/g,'寸').re
 function distinct(values) { return [...new Set((values || []).map(value => String(value).trim()).filter(Boolean))]; }
 function clauses(text) { return String(text || '').split(/[\n，,。；;]|(?:但是|但|而)(?=(?:使用|采用|用|改用|改为|是))/).map(value => value.trim()).filter(Boolean); }
 function isNegated(clause, index) {
-  return /(?:不要|不用|不使用|不采用|不选(?:择)?|不需要|不依赖|不接入|不连接|不经过|不借助|不能|禁止|避免|无需|而不是|不是)[^，,。；;\n]{0,12}$/.test(clause.slice(0, index));
+  return /(?:不要|不用|不做|不使用|不采用|不选(?:择)?|不需要|不依赖|不接入|不连接|不经过|不借助|不能|禁止|避免|无需|而不是|不是)[^，,。；;\n]{0,12}$/.test(clause.slice(0, index));
 }
 
 function positiveMention(text, pattern) {
@@ -146,7 +146,7 @@ function requestedModel(requirements, pattern, kind) {
   return selected;
 }
 
-export function buildSchemePolicy({ title = '', functionCount, preferences = {}, requirements = '', requirementBrief = null } = {}) {
+export function buildSchemePolicy({ title = '', functionCount, countMode, preferences = {}, requirements = '', requirementBrief = null } = {}) {
   const fallback51 = positiveMention(title,CLASSIC_51) && !/STC(?:12|15|8[A-Z])|STM32|ESP32/i.test(title)
     ? title.match(/(?:STC(?:89|90)(?:C|LE)5[12](?:RC|RD\+?)?|AT89[CS]5[12])/i)?.[0] || 'STC89C52RC' : 'auto';
   const explicitController = requestedModel(requirements, CONTROLLER_MODEL, 'controller');
@@ -218,8 +218,10 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
   const demo = buildDemoPolicy(title,requirements);
   const policy = {
     functionCount: targetCount,
-    functionCountMin: demo.pulseLock ? 3 : Math.max(3, targetCount - 2),
-    functionCountMax: Math.min(20, targetCount + 2),
+    // In automatic mode the keyword count is only a planning hint. Don't
+    // rewrite a good project because its title did not list every action.
+    functionCountMin: countMode === 'random' || demo.pulseLock ? 3 : Math.max(3, targetCount - 2),
+    functionCountMax: countMode === 'random' ? (String(requirements || '').trim() ? 20 : 12) : Math.min(20, targetCount + 2),
     scene: scenePolicy(title),
     thresholdOptions: {
       explicitBand: /双阈值|两个阈值|回差|滞回|上下限.{0,8}(?:启停|启动|停机|控制)|两限之间/.test(requirements),
@@ -235,6 +237,8 @@ export function buildSchemePolicy({ title = '', functionCount, preferences = {},
       offlineLocal: positiveMention(requirements,/(?:断网|掉线|联网失败|网络(?:中断|断开)|离线时|无网络).{0,16}(?:正常|继续|仍|也能|自动|运行|可用|工作|本地|可操作)/),
       watering: /浇水|灌溉|浇花/.test(title+requirements) && !/光照.{0,8}(?:联动|浇水条件)|光照充足|强光|弱光/.test(requirements),
       fillTank: /水箱|水位/.test(title) && positiveMention(requirements+' '+title,/补水|进水/),
+      dryRunProtection: /泵|浇水|灌溉|浇花/.test(title+' '+requirements) &&
+        positiveMention(title+' '+requirements,/缺水(?:时|后|自动|立即|强制|保护|则|就|要|需|必须|报警|并|，|、|\s){0,6}(?:停泵|停机|禁止(?:启泵|开泵)|停止(?:水泵|浇水|灌溉)|关闭水泵)|(?:水泵|泵的?)防干转/),
       constrainedButtons: /(?:[一二两三四五六七八九十\d]+|单|双|多)\s*(?:个|只|枚|路|组)?(?:独立|机械|轻触|实体)?(?:按键|按钮|键)|(?:按键|按钮|键数)\s*(?:数量|限制|不超过|为|共|×|x|\*)?\s*[一二两三四五六七八九十\d]|复用|共用|一键多用|矩阵键|键盘/.test(title+' '+requirements),
       manualPump: /水箱|水位|水泵|补水|浇水|灌溉/.test(title+' '+requirements) &&
         positiveMention(title+'\n'+requirements,/(?:手动|按键|按钮).{0,8}(?:启停|开关|开启和关闭|启动和停止|控制)(?:小?水泵|泵|补水)|(?:水泵|补水).{0,4}手动(?:启停|开关|控制)/),
@@ -472,7 +476,13 @@ function buttonCount(models,features){
   const single=buttons.length===1 && buttons[0].match(/^(?:独立)?(?:按键|按钮)(?:\s*[×x*]\s*(\d+))?$/i);
   if(!single || /复用|共用|兼作|兼做|兼任|同一(?:个)?键|一键多用|虚拟按键|触摸屏|板载按键|手机按键|遥控器/.test(features))return null;
   const names=new Set(features.match(/(?:设置|模式|启停|加|减|复位|消音|确认|取消)键/g));
-  if(single[1])for(const label of features.match(/(?:开帘|关帘|启动|停止|去皮|投喂|投食|计时|开灯|关灯|开关|停机|恢复|风扇|水泵)键/g)||[])names.add(label);
+  if(single[1]){
+    for(const label of features.match(/(?:开帘|关帘|启动|停止|去皮|投喂|投食|计时|开灯|关灯|开关|停机|恢复|风扇|水泵|补光)键/g)||[])names.add(label);
+    // “开关键”也可能是开、关两键的合称，不和分写的简称叠加计数。
+    if(!features.includes('开关键')){
+      for(const m of features.matchAll(/(?:短按|长按|按下)([开关]键)/g))names.add(m[1]);
+    }
+  }
   return {model:buttons[0],listed:Number(single[1] || 1),names};
 }
 
@@ -483,7 +493,7 @@ export function prepareSchemeParts(result,policy,unlisted=null){
   if(Array.isArray(result.functions)) normalizeThresholds(result.functions,policy.thresholdOptions);
   if(policy.requirements?.constrainedButtons || !Array.isArray(result.functions))return issues;
   const count=buttonCount(result.devices.map(d=>d.model).join('\n'),result.functions.join('\n'));
-  if(count && count.names.size>count.listed && count.names.size<=6 && /[×x*]/.test(count.model)){
+  if(count && count.names.size>count.listed && count.names.size<=8 && /[×x*]/.test(count.model)){
     result.devices.find(d=>d.model===count.model).model='按键 ×'+count.names.size;
   }
   return issues;
@@ -491,6 +501,15 @@ export function prepareSchemeParts(result,policy,unlisted=null){
 
 function buttonIssues(models, features){
   const problems=[];
+  // A mode change and a value change cannot share the same short press
+  // inside the settings menu. Allow different screens and long presses.
+  for (const key of ['加键','减键']) {
+    const switchInside = new RegExp('(?:设置模式|设置状态|设置页面)(?:下|中|时)?[，, ]*短按'+key+'(?:可|来)?切换(?:自动|手动)');
+    const adjustInside = new RegExp('(?:进入设置|进入参数设置|设置模式下|设置状态下)[^；。\\n]{0,28}(?:短按|用|按|、|和|与)'+key+'(?:和减键|、减键)?(?:调|增|减|改|上调|下调)');
+    if (switchInside.test(features) && adjustInside.test(features)) {
+      problems.push('设置中短按'+key+'已用于调节参数，不能同时切换自动与手动。请将切换操作放到正常监测界面并说明如何返回');
+    }
+  }
   const adjust=/(减|加)(?:号)?键(?:可|将|使|把|后|来|每次|用于|温度|报警|上限|下限|阈值|设定值|短按|长按|\s){0,7}(调高|提高|上调|调大|增加|调低|降低|下调|调小|减少)/g;
   const reversed=step=>[...step.matchAll(adjust)].some(match=>{
     const [,key,action]=match;
@@ -570,6 +589,12 @@ function implementationIssues(devices,functions,policy){
     problems.push('单套称重器件不能同时测粮仓与食盆。建议只称粮仓，用投喂前后的减重判断出粮量、剩余重量提示缺粮，超时无变化即停机提醒');
   if(needs.watering && /光照.{0,15}(?:才启动|不启动|不浇水|禁止浇水)/.test(features) && /湿度.{0,12}(?:下限|阈值).{0,8}启动/.test(features))
     problems.push('统一自动浇水条件，按土壤湿度启停，不能在另一项里新增光照限制');
+  if (needs.dryRunProtection) {
+    const stopDry = /(?:水位过低|水位不足|低水位|缺水|无水|干转|液位过低|浮球).{0,36}(?:停泵|停机|停止|关闭|断开|禁止|切断)|(?:停泵|停止水泵|关闭水泵|断开.{0,8}继电器).{0,18}(?:水位过低|低水位|缺水|干转)/;
+    if (!stopDry.test(features) || /土壤湿度(?:低于|小于|不足|过低|低至)(?:设定的?|预设的?|水泵)?(?:缺水|防干转)(?:阈值|保护|下限|条件)/.test(features) ||
+        !/水位|液位|浮球|水浸|流量|防干转|缺水保护泵|电流检测|空转保护|储水箱称重|缺水检测|缺水开关|缺水信号/.test(parts))
+      problems.push('缺水停泵要独立判断供水是否充足，列出对应检测器件并说明停泵和恢复条件。默认可用水箱浮球开关，不能用土壤湿度判断水箱缺水');
+  }
   if(needs.fillTank && /水泵/.test(models) && /上限|上下限/.test(features) &&
     !/(?:上限|高水位).{0,18}(?:停泵|停止|断开|关闭|关泵)|(?:停泵|停止补水).{0,12}(?:上限|高水位)/.test(features))
     problems.push('补水要闭环，低于下限启动，达到上限停止，手动模式也保留上限保护');

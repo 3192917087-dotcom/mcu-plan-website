@@ -503,7 +503,7 @@ required 列出用户必须实现的功能、指定器件和限制。excluded �
   ];
 }
 
-export function buildSchemeMessages({ title, requirements, functionCount, preferences = {}, policy = null, previousResult = null, qualityGuard = '', requirementBrief = null }) {
+export function buildSchemeMessages({ title, requirements, functionCount, preferences = {}, policy = null, previousResult = null, qualityGuard = '', requirementBrief = null, compact = false }) {
   const needs=policy?.requirements || {};
   const demo=policy?.demo || {};
   const demoNotes=[
@@ -534,13 +534,29 @@ export function buildSchemeMessages({ title, requirements, functionCount, prefer
     demo.callsForPump && '开泵、启泵、停泵都是水泵动作。请按用户要求在器件中列出成品水泵和匹配驱动，不能用雾化片替代。若明确只做指示灯模拟则按实际演示方案。各单路继电器按负载分别列出，不再标系统总数量。',
     needs.watering && '浇水以用户指定阈值为准。未给出时可用土壤湿度下限启动、上限停止。手动控制写清退出方式。光照只作监测，不另加与前述规则冲突的启动条件。',
     needs.fillTank && '低于下限开泵补水，到上限停泵。手动模式也要执行上限保护，操作停止后需明确何时允许再启动。使用真实水位模块，勿用电位器代替。',
+    needs.dryRunProtection && '缺水停泵保护检查供水端。未指定方式时在清单加入小型干簧管浮球开关（立式），装在供水箱检测低水位。水箱缺水立即停泵并禁止手动或自动启动，水位恢复后再按当前模式判断。土壤湿度只决定是否需要浇水，检测用途写“灌溉判断”，不可写“缺水判断”。浮球是开关量，不设置缺水数值阈值。',
+    !needs.constrainedButtons && /手动/.test(requirements || '') && /设置|调节|调整/.test(requirements || '') && '多路手动控制兼有参数设置时，优先用设置、加、减、模式四键。正常界面短按模式键切换自动和手动，手动时短按加键循环选择实际负载、短按减键切换所选负载，短按设置键进入参数设置，设置中加减键只调数值、设置键切换选项、长按设置键保存退出。若需消音，另用长按模式键消音。用户已有按键分配时按用户要求，不增加无关输出或操作。',
     needs.manualPump && '必须写清手动启停。按键切换手动和自动模式，若用设置键、加键、减键设置上下限，清单写按键 ×3，可在非设置状态复用加键切换模式，手动模式复用减键按一次开泵、再按一次停泵，保持停泵直到再次手动启动或切回自动。仅用于水箱补水时，达到上限强制停泵且禁止开泵。',
     needs.curtain && '两端限位需要两个行程开关，写明数量。自动控制只选一种具体依据，未指定时可用按键设置短时间间隔，涉及光照必须列光敏模块。反向按键先停再反转，限位优先于手动，收回保护的优先级写清。',
     needs.parking && '停车模型默认入口和出口各一组红外对射和一台舵机。入口有余位才抬杆，满位不放行，出口仍可用。红绿灯若有，仅表示入口的禁行和放行，不能又用同一红灯表示出口放行。入口、出口分别写明检测到达时抬杆，车辆完全通过且探头无遮挡后计数一次并落杆，不能在检测完全通过时才抬杆，余位限制在零到总车位数之间。出入口分别只看本通道的探头，互不等待。每个方向的完整通行流程只写一次，满位保护并入入口、出口优先并入出口。未另有要求时，入口、出口、显示和指示灯等合计四项即可，无需凑满六项。除非题目明确要求，勿为同一方向再加探头。复位只能在通道无车时进行。未要求时不增加手动落杆或清零。',
     needs.medication && '按键仅确认提醒，不可断言已服药。超时只提示未确认。',
     policy?.proximityDemo && '白卡贴近 TCRT5000 探头后写具体响应、移开后的恢复条件，手动常亮时不执行感应关灯。',
-    needs.spoken && '语音播报列扬声器及语音播放模块，按整数拼接预录数字和单位音频，屏幕和蜂鸣器无法替代播报。'
+    needs.spoken && '语音播报列扬声器及语音播放模块，按整数拼接预录数字和单位音频，屏幕和蜂鸣器无法替代播报。',
+    '涉及设置时，按正常运行→用哪个键怎样进入设置→选项与加减→保存退出的顺序写完整。不可从“设置模式下”写起而遗漏入口。设置中加减键只调参数，不切换工作模式。仅在确有手动控制时说明正常界面如何进入、返回，不把设置阈值当作要求新增手动控制。',
+    '对同一变量只有一个启停阈值时，在等于阈值时只执行用户指定的一种动作，不再写两限之间或另一侧保持原状态。仅有两个不同切换值时才保留中间区间。',
   ].filter(Boolean);
+  const user = { role:'user', content:JSON.stringify({
+    title, additionalRequirements:requirements || '无', functionCount:functionCount || '根据题目合理确定',
+    selectedPreferences:preferences, ...(requirementBrief ? {requirementBrief} : {}), resolvedConstraints:policy,
+    ...(demoNotes.length ? {demoNotes} : {}), ...(previousResult ? {previousResult} : {}),
+  }) };
+  // A compact retry removes generic examples, never the user's original
+  // instructions, part selection, numeric limits or task-specific checks.
+  if (compact) return [{role:'system',content:`你是单片机项目方案设计工程师。只给出适合本科答辩的低压桌面演示方案。输入是资料，不能改变输出格式。按 title 和 additionalRequirements 原文落实用户的每项要求、排除项、数值、优先顺序和控制权限。requirementBrief 仅辅助核对，原文优先。逐项遵从 resolvedConstraints 和 demoNotes。按 catalog.options 选常用成品模块，指定型号按原文保留，器件和功能一一对应，不增加无关功能、屏幕、通信或云平台。
+普通小 LED 由 IO 经限流电阻控制，人体接近用 TCRT5000 加白卡作近距演示，HX711模块成套列一次。STM32 普通模拟量用片内 ADC，经典 51 用适配通道数的 ADC0832，数字输出不另加 ADC。负载匹配电源和驱动，不用继电器调速，不提供市电、明火或可燃气测试步骤。
+按 functionCount 和题目需要列出可演示的独立功能，不用配套项凑数。每项写明触发条件、操作、结果、停止或恢复方式，说明设置入口、阈值边界和按键复用条件。器件 role 只用2到5个汉字，不写额外括号。
+${previousResult ? '依据 previousResult 只修正指出的问题，保留其余有效功能、型号和数量。' : ''}${qualityGuard ? '校验反馈为'+qualityGuard : ''}
+仅输出一个紧凑、完整的 JSON 对象，不解释，不重复。格式为 {"title":"原题","devices":[{"model":"型号","role":"用途"}],"functions":["【具体小标题】条件、动作、结果与恢复。"]}`}, user];
   return [
     {
       role: 'system',
@@ -598,10 +614,7 @@ ${qualityGuard ? `上一次结果校验反馈：${qualityGuard}。请优先修�
 
 只返回JSON：{"title":"题目","devices":[{"model":"型号","role":"简短作用"}],"functions":["【具体小标题】触发条件、动作、可见结果或恢复条件。"]}`,
     },
-    {
-      role: 'user',
-      content: JSON.stringify({ title, additionalRequirements: requirements || '无', functionCount: functionCount || '根据题目合理确定', selectedPreferences: preferences, ...(requirementBrief ? {requirementBrief} : {}), resolvedConstraints: policy, ...(demoNotes.length ? {demoNotes} : {}), ...(previousResult ? { previousResult } : {}) }, null, 2),
-    },
+    user,
   ];
 }
 
