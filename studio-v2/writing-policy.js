@@ -1,5 +1,5 @@
-import {evidenceStyle} from './manuscript.js?v=20261223-30';
-import {locationGuidance} from './hardware-models.js?v=20261221-4';
+import {evidenceStyle} from './manuscript.js?v=20261226-1';
+import {locationGuidance} from './hardware-models.js?v=20261226-1';
 // Editorial advice for engineering manuscripts. These rules do not classify authorship.
 export const engineeringWritingGuide = [
   '段落从本课题的一项约束、现象或取舍切入。说明具体对象和动作，交代选择理由及适用边界。无需每段套用同一结构。',

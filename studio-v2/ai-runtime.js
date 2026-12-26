@@ -1,4 +1,4 @@
-import { completeFlowTail } from './paper-logic.js?v=20261223-30';
+import { completeFlowTail } from './paper-logic.js?v=20261226-1';
 import { privateSafeMessages } from './program-reader.js?v=20261222-3';
 // Provider-specific request policy. Keep credentials inside the browser; never persist them here.
 export function resolveAiProfile(config = {}, reasoning = false) {

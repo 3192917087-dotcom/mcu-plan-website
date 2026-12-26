@@ -5,6 +5,7 @@ const array = items => ({ type: 'array', items });
 const device = object({ model: text, role: text });
 
 export const AI_SCHEMAS = Object.freeze({
+  'outline-sections': object({chapters:array(object({id:text,title:text,sections:texts}))}),
   'outline-mapping': object({summary:text,referenceUsage:array(object({referenceId:text,action:text,sections:texts,reason:text}))}),
   'reference-outline': object({outlineText:text,warnings:texts}),
   motivation: object({ text }),

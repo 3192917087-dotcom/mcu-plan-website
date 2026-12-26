@@ -1,5 +1,6 @@
+import { expandDeviceRecords, controllerModel } from './hardware-models.js?v=20261226-1';
 import { keyActionIssues } from './control-consistency.js?v=20261222-3';
-import { resolvePartNames, partName } from './device-alias.js?v=20261222-3';
+import { resolvePartNames, partName } from './device-alias.js?v=20261226-1';
 import { validateMappings } from './pin-data.js?v=20261223-30';
 import { filterSignalMappings, isSignalPeripheral } from './hardware-signals.js?v=20261222-3';
 
@@ -51,14 +52,15 @@ const detail = value => {
 };
 
 export function devicePlanGroups(devices = [], controller = '') {
-  const records = devices.map((item, index) => {
+  controller=controllerModel(controller);
+  const records = expandDeviceRecords(devices).map((item, index) => {
     const record = typeof item === 'string' ? { model: item } : { ...item };
-    const model = deviceLabel(record);
+    const model = controllerModel(deviceLabel(record));
     return { ...record, model, id: record.id || `device-${index + 1}`,
       aliases: unique([model, ...(record.aliases || [])]),
       sourceFactIds: unique([record.id || `device-${index + 1}`, ...(record.sourceFactIds || [])]) };
   }).filter(record => record.model);
-  const controllerKey = value => deviceIdentityKey(value).replace(/主控|最小系统|核心板|开发板|单片机|控制器|模块/g,'');
+  const controllerKey = value => deviceIdentityKey(value).replace(/主控(?:芯片|板)?|最小系统(?:板)?|核心板|开发板|单片机|控制器|模块/g,'');
   const isController = record => record.aliases.some(alias=>controllerKey(alias) && controllerKey(alias)===controllerKey(controller));
   if (controller && !records.some(isController)) {
     const id = `device-controller-${controller}`;
@@ -218,13 +220,28 @@ export function matchesDevice(mappingName, device) {
   });
 }
 
+// Keep implementation limits as project facts, not as positive functions.
+// A mixed sentence still describes a real capability ("断网后仍可按键控制").
+export function separateFunctionNotes(items=[]) {
+  const functions=[],notes=[];
+  const constraint=/^(?:(?:本|该)?(?:设计|课题|项目|装置|系统|样机|方案|原型|模型|实物))?(?:(?:不|未)(?:搭载|包含|包括|实现|提供|采用|涉及|使用|支持|接入|配备|具备|添加|设置|需要|加装|集成|启用|做|考虑|带有?|用|设)|无需|没有)(?:任何|额外|独立|外部)?(?:蓝牙|无线|通信|通讯|物联网|联网|网络|远程|手机|APP|Wi-?Fi|云端|云平台|数据上传|显示屏|摄像头|定位模块|语音模块|报警模块)(?:[、和与及或/]*(?:蓝牙|无线|通信|通讯|物联网|联网|网络|远程|手机|APP|Wi-?Fi|云平台|模块|功能|系统|接口|控制|服务|连接|上传|报警|显示))*$/i;
+  const demonstration=/^(?:本|该)?(?:桌面|教学|实验|实物|演示|设计|课题|项目|系统|装置|样机|原型|模型|平台)*(?:仅|只)(?:做|用于|供)?(?:功能|答辩|教学|课堂)?(?:演示|展示)(?:功能)?$/;
+  for(const item of items) {
+    const text=String(typeof item==='string'?item:item?.name || item?.source || item?.description || '').trim();
+    const clauses=text.replace(/\s+/g,'').split(/[。；;，,！!]/).filter(Boolean);
+    if(clauses.length && clauses.every(t=>t.length<=80 && (constraint.test(t) || demonstration.test(t)))) notes.push(text);
+    else functions.push(item);
+  }
+  return {functions,notes};
+}
+
 export function functionPlanRecords(functions = []) {
   const records = [];
   functions.forEach((item, index) => {
     const record = typeof item === 'object' && item ? { ...item } : { name: String(item || '') };
     const source = String(record.source || record.name || record.description || '')
       .replace(/^\s*(?:\d+[.、]|[-•])\s*/, '').replace(/[。；;，,\s]+$/g, '').trim();
-    if (!source) return;
+    if (!source || separateFunctionNotes([source]).notes.length) return;
     const id = record.id || `function-${index + 1}`;
     const ids = unique([id, ...(record.sourceFactIds || [])]);
     const key = source.replace(/[\s，,。；;、：:（）()“”'"·.]/g, '').toLowerCase();
@@ -259,7 +276,8 @@ export function factsForWriting(facts = {}) {
   const boards = facts.boards || [];
   const mappings = filterSignalMappings(facts.mappings || [], facts.devices || []).filter(m =>
     !excluded.has(m.id) && !unresolvedPin(m) && (boards.length < 2 || boards.some(b => b.id === m.boardId)));
-  return { ...facts, devices:devicePlanGroups(facts.devices || [],facts.controller), mappings };
+  const {functions,notes}=separateFunctionNotes(facts.functions);
+  return { ...facts, functions,...(notes.length?{fixedFacts:unique([...(facts.fixedFacts || []),...notes])}:{}), controller:controllerModel(facts.controller), devices:devicePlanGroups(facts.devices || [],facts.controller), mappings };
 }
 
 export function paperMaterialPreflight(project) {

@@ -1100,7 +1100,7 @@ function chapterHeading(chapter,layout){
   if(!layout)return /^第\s*\d+\s*章/.test(chapter.title)?chapter.title:'第'+chapter.id+'章 '+chapter.title;
   const n=chapter.id;
   const title=chapter.title.replace(/^第\s*[\d零一二三四五六七八九十]+\s*章(?:[、：:]|\s)*/,'').replace(/^\d+[.．]?\s+/, '');
-  const chinese=['零','一','二','三','四','五','六','七','八','九','十'][Number(n)]||n;
+  const chinese=['零','一','二','三','四','五','六','七','八','九','十','十一','十二'][Number(n)]||n;
   const prefix=({'第三章':'第'+chinese+'章','3':n,'3.':n+'.'})[layout.num?.chapter]||'第'+n+'章';
   return prefix+'　'+title;
 }

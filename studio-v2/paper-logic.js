@@ -20,6 +20,14 @@ export function taskHint(source=''){
     if(/风速|档位|挡位/.test(head))return {key:'display',title:'运行状态显示',scene:'运行状态显示'};
     return {key:'monitoring',title:'数据采集、处理与显示',scene:'状态监测'};
   }
+  // A key mentioned as a recovery condition is not the function being tested.
+  // Keep command arbitration and independent end-stop protection distinct.
+  if(/(?:双限位|两端限位|上下限位|两路限位).{0,8}同时.{0,6}(?:有效|触发|闭合)|(?:双限位|限位冲突).{0,8}(?:异常|锁存|停机)/.test(head))
+    return {key:'limit-fault',title:'限位异常与恢复处理',scene:'双限位异常与恢复'};
+  if(/(?:限位|到位).{0,12}(?:同向|反向退出|禁止继续)|(?:同向|反向退出).{0,12}(?:限位|到位)/.test(head))
+    return {key:'end-stop',title:'行程限位与方向约束',scene:'行程限位'};
+  if(/(?:换向|切换方向).{0,12}(?:先停|停转|间隔|互锁)|正反转互锁|(?:先停机|先停转).{0,8}(?:换向|反转)/.test(head))
+    return {key:'direction',title:'换向互锁与驱动控制',scene:'换向互锁'};
   if(/(?:加键|减键|确认键|取消键|设置键|调高键|调低键|本地按键|按键设置|设置模式下|参数设置[：:])/.test(head)
      && !/^(?:蜂鸣|声光报警|报警|告警|超限|消音)/.test(head))
     return {key:'local-interaction',title:'本地输入与参数设置',scene:'本地参数设置'};
@@ -205,6 +213,13 @@ export function branchGuide(group,functions=[],writingBrief={}){
   const text=group.records.map(v=>v.source).join('。').replace(/\s/g,'');
   const all=functions.map(v=>v.source||v.name||v).join('。').replace(/\s/g,'');
   const guide=[];
+  if(/限位|行程开关|互锁|换向|正反转|反向退出/.test(all) && /限位|行程|方向|停机|停止|换向|反转|反向|驱动/.test(text)){
+    guide.push('按本任务的入口条件核对每条路径。停止或保护与正常运行分开，停止分支不得继续进入启动、换向或驱动输出。图中停止动作与正文的所有输出状态一致。多条件可在一个判断节点按优先级给出多个互斥出口。');
+    if(/双限位|同时.{0,6}(?:有效|触发)|两端.{0,6}同时/.test(all))guide.push('同时触发的异常判定优先于单端限位，不可落入只禁止一个方向的分支；若上游已拦截，图的入口和正文都要明确这一前提。');
+    if(/换向|切换方向|反转/.test(text) && /先停|停机|停转|间隔|互锁/.test(all))guide.push('停转等待不是启动许可。如换向需要停转间隔，本轮先关断并返回，下轮重读输入并复核停止和保护条件，仍允许时才反向驱动。不得从等待节点无条件恢复输出。');
+    if(/停止(?:键|按钮)?.{0,4}优先/.test(all))guide.push('若流程负责方向仲裁，正常路径也要判断停止优先。可用一个多出口判断区分停止、冲突、有效请求和无新请求。只负责保护的子程序返回许可状态，不直接启动电机。');
+    if(/重新按|再次按|重新发|重新操作|重新启动/.test(all))guide.push('若异常解除后必须重新操作，保持停止直到收到新的有效指令，不能沿用原先按住的按键或直接转入普通判断；区分解除、释放与重新触发。测试表中每一行独立写清触发异常、保持停机或解除恢复所需的起始状态和操作，不能用统一正常前置覆盖异常恢复。');
+  }
   if(group.key==='monitoring' || group.key==='状态监测'){
     guide.push('围绕采集、有效性和数据更新；屏幕显示其他任务的开关状态不等于在此处控制负载。错误值不能冒充有效采样，异常处理按实际设计。对独立输入逐路判定有效性，一路异常时保留该路原有效值或按程序处理，另一路继续更新；同一传感器的整帧校验仍按帧处理。');
   }
@@ -315,6 +330,12 @@ function checkFlow(block,artifact={},context=''){
   if(/设置期间自动判定仍按/.test(guide) && labels(/自动|设置|编辑/).some(n=>n.decision) &&
     labels(/退出|暂停|不再判断|不判定|跳过|停止联动|保持(?:当前|原|上轮)(?:输出|状态)/).length)
     issues.push(title+'设置期间仍按原阈值联动，流程不应跳过判定或保持旧输出。按生效阈值处理，明确确认键写入时机。');
+  if(/停转等待不是启动许可/.test(guide) && edges.some(e=>{
+    const a=nodes.get(e.from),b=nodes.get(e.to);
+    return a && b && !a.decision && !b.decision && /停转|停机|待机|等待|延时|间隔|死区/.test(a.text)
+      && /恢复输出|反向驱动|启动反向|重新启动|换向输出/.test(b.text)
+      && !/禁止|不允许|不得|不恢复|取消|复核|重新判断|重新检查/.test(b.text);
+  }))issues.push(title+'从停转等待直接进入驱动。等待后须再检查停止和保护条件，或本轮保持关断返回，由下轮重新判断。');
   const hidden=[...nodes.keys()].filter(id=>!reachable.has(id)||!canExit.has(id));
   if(hidden.length)issues.push(title+'有无法从开始到达或无法走到本轮结束的节点：'+hidden.map(id=>nodes.get(id).text).join('、'));
   for(const [id,n] of nodes){

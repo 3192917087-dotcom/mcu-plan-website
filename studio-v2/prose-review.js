@@ -1,5 +1,5 @@
-import { stripArtifactBlocksForProse } from './paper-quality.js?v=20261223-30';
-import { editingTraces, prepareManuscriptProse } from './manuscript.js?v=20261223-30';
+import { stripArtifactBlocksForProse } from './paper-quality.js?v=20261226-1';
+import { editingTraces, prepareManuscriptProse } from './manuscript.js?v=20261226-1';
 
 // Select prose sentences only. A repeated technical term isn't a repeated
 // sentence pattern. Table cells, drawings, formulas and citations stay intact.

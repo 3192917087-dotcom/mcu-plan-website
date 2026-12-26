@@ -47,17 +47,48 @@ export function partName(name) {
     .replace(/英寸/g,'寸')
     .replace(/(OLED)显示$/,'$1')
     .replace(/称重梁(?:与|\+|配)?HX711(?:套件)?|HX711称重套件/,'HX711');
+  // Match a complete controller designation. Do not collapse other circuits
+  // that merely mention the controller (reset, oscillator, SWD, power, etc.).
+  const chip=token.replace(/^(?:系统)?(?:主控(?:芯片|板)?|单片机|控制核心|微控制器|MCU)/,'')
+    .replace(/(?:主控(?:芯片|板)?|单片机|最小系统板?|核心板|开发板|微控制器|控制核心|MCU)+$/,'');
+  if(/^(?:STM32|GD32|CH32|ESP32)$/.test(chip))
+    return {key:chip,family:'controller',specific:true,series:true,count,driver,bus};
+  if(/^(?:(?:STM32|GD32|CH32)[A-Z]\d{2,}[A-Z0-9]*|STC\d+[A-Z0-9]+|AT89[A-Z0-9]+|ESP32[A-Z0-9]*|ARDUINO(?:UNO|NANO|MEGA)\w*|ATMEGA\d+\w*|RP2040|MSP430[A-Z0-9]+)$/.test(chip))
+    return {key:chip,family:'controller',specific:true,count,driver,bus};
+  if(/^(?:(?:系统)?主控(?:芯片|板)?|MCU|微控制器|单片机|最小系统|核心板)(?:最小系统板?)?$/.test(token))
+    return {key:'generic-controller',family:'controller',specific:false,count,driver,bus};
   for (let i=0; i<families.length; i++) {
     const [model, generic] = families[i];
     const match = token.match(model);
     if (match) return { key:match[1], family:i, specific:true, count, driver, bus };
     if (generic.test(token)) return { key:'generic-'+i, family:i, specific:false, count, driver, bus };
   }
-  return { key:key+(count ? '×'+count : ''), family:null, specific:false };
+  return { key:key+(count ? '×'+count : ''), family:null, specific:false, base:key, count };
 }
 
 export function resolvePartNames(names) {
   const parts = names.map(partName);
+  // A family shorthand may identify just one board model in this scope.
+  // Never use it to equate two different chips, even with a common prefix.
+  for (const part of parts.filter(p=>p.series)) {
+    const models = new Set(parts.filter(p=>p.family==='controller' && p.specific && !p.series && p.key.startsWith(part.key)).map(p=>p.key));
+    if (models.size===1) part.specific=false;
+  }
+  // The source BOM can say “限位开关×2” while extraction returns “限位开关”.
+  // Only a matching base with a single explicit count can be reconciled.
+  const quantified = new Map();
+  for (const p of parts) {
+    if (p.family!==null || !p.base || !p.count) continue;
+    if (!quantified.has(p.base)) quantified.set(p.base,new Set());
+    quantified.get(p.base).add(p.count);
+  }
+  for (const p of parts) {
+    if (p.family===null && quantified.get(p.base)?.size===1 && parts.some(q=>q.base===p.base && !q.count)) {
+      p.family='set:'+p.base;
+      p.key=p.family;
+      p.specific=Boolean(p.count);
+    }
+  }
   const candidates = new Map();
   for (const part of parts) {
     if (!part.specific) continue;
@@ -65,7 +96,8 @@ export function resolvePartNames(names) {
     candidates.get(part.family).add(part.key);
   }
   const resolved = parts.map(part => {
-    const choices = candidates.get(part.family);
+    const known = candidates.get(part.family);
+    const choices = part.series && known ? new Set([...known].filter(key=>key.startsWith(part.key))) : known;
     const key = !part.specific && choices?.size === 1 ? [...choices][0] : part.key;
     return { ...part, key };
   });

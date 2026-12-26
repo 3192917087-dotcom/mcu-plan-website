@@ -57,10 +57,70 @@ const body=sync(remapFigureNumbers(input,redirects),artifacts);
 assert.equal((body.match(/插图位置/g)||[]).length,4,body);
 assert.ok(body.includes('另见图2-2。') && !/Insert|此处插入|2-5/.test(body),body);
 assert.equal(sync(body,artifacts),body);
+// Legacy plans can have a malformed slot long enough to exceed the normal
+// marker limit and a second slot that actually resolves to the crop.
+const combined='STM32F103C8T6 （主控），OLED（显示信息），4×4矩阵键盘（输入），AT24C02（保存设置），继电器（输出控制），SW-420振动传感器（异常检测），有源蜂鸣器（声音提示），LED指示灯（工作指示），独立按键';
+const controller='STM32F103C8T6最小系统电路图';
+const broken=combined+'最小系统电路图';
+const legacy=[figure('4-1',broken,'circuit','bad'),figure('4-2',controller,'circuit','good'),figure('4-3','电源电路图','circuit','power'),figure('4-4','主控复位电路图','circuit','reset'),figure('5-1','软件结构图','software-architecture')];
+const frozen=structuredClone(legacy);
+const repaired=exportFigurePlan(legacy);
+assert.deepEqual(legacy,frozen);
+assert.deepEqual(repaired.artifacts.map(a=>[a.figureNumber,a.title]),[['4-1',controller],['4-2','电源电路图'],['4-3','主控复位电路图'],['5-1','软件结构图']]);
+assert.deepEqual(repaired.artifacts[0].sourceFactIds,['good']);
+const draft='电路见图4-1。\n'+marker('4-1',broken)+'\n调试口位于图4-2中。\n'+marker('4-2',controller)+'\n电源见图4-3。\n'+marker('4-3','电源电路图')+'\n复位见图4-4。\n'+marker('4-4','主控复位电路图');
+const newPlan=repaired.artifacts.slice(0,3);
+const newText=sync(remapFigureNumbers(draft,repaired.redirects),newPlan);
+assert.doesNotMatch(newText,/矩阵键盘|4-4/,newText);
+assert.equal((newText.match(/插图位置/g)||[]).length,3,newText);
+assert.equal((newText.match(/^图4-1 /gm)||[]).length,1,newText);
+assert.ok(newText.includes('调试口') && newText.includes('电源') && newText.includes('复位'));
+assert.equal(sync(newText,newPlan),newText);
+for(const field of ['boardId','channel']){
+  const units=[{id:'bad',[field]:'A'},{id:'good',[field]:'B'}];
+  assert.equal(exportFigurePlan(legacy,units).artifacts.length,legacy.length);
+}
+assert.equal(devicePlanGroups(['STM32F103C8T6核心板','STM32F103C8T6（主控）','STM32F103C8T6最小系统板','主控芯片']).length,1);
+assert.equal(devicePlanGroups(['主控芯片','STM32F103C8T6','STM32F407ZGT6']).length,3);
+assert.equal(devicePlanGroups(['STM32','STM32F103C8T6','STM32F407ZGT6']).length,3);
+assert.deepEqual(devicePlanGroups(['STM32','STM32F103C8T6','ESP32']).map(d=>d.model),['STM32F103C8T6','ESP32']);
+for (const names of [['限位开关×2','限位开关'],['限位开关','限位开关×2'],['门磁开关','门磁开关 ×2']]) {
+  const raw=names.map((model,i)=>({model,id:'side-'+i}));
+  const units=devicePlanGroups(raw);
+  assert.equal(units.length,1);
+  assert.match(units[0].model,/×2/);
+  assert.deepEqual(units[0].sourceFactIds,['side-0','side-1']);
+  const planned=raw.map((item,i)=>figure('4-'+(i+1),item.model+'接口电路图','circuit',item.id));
+  const mergedPlan=exportFigurePlan(planned,raw);
+  assert.equal(mergedPlan.artifacts.length,1);
+  assert.match(mergedPlan.artifacts[0].title,/×2/);
+  for(const field of ['boardId','channel']) {
+    const scoped=raw.map((item,i)=>({...item,[field]:String(i+1)}));
+    assert.equal(devicePlanGroups(scoped).length,2);
+    assert.equal(exportFigurePlan(planned,scoped).artifacts.length,2);
+  }
+}
+assert.equal(devicePlanGroups(['限位开关×2','限位开关×3','限位开关']).length,3);
+assert.equal(devicePlanGroups(['限位开关（上端）','限位开关（下端）']).length,2);
+const quantityFacts={devices:['STM32F103C8T6','限位开关×2','限位开关'],functions:['检测两路限位']};
+const quantityPlan=buildArtifactPlan({...quantityFacts,outline:buildProjectOutline(quantityFacts)});
+for(const type of ['device-image','comparison-table','circuit'])assert.equal(quantityPlan.filter(a=>a.type===type && a.title.includes('限位开关')).length,1,type);
+assert.equal(devicePlanGroups(['STM32F103C8T6','STM32F103C8T6复位电路']).length,2);
 const require=createRequire(import.meta.url);
 globalThis.docx=require('../vendor/docx.umd.js');
 require('../docx-export.js');
 const JSZip=require('../vendor/jszip.min.js');
+{
+  const images={'4-1':{width:1,height:1,type:'png',data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64')}};
+  const tasks=[];
+  const blob=await PaperDocx.buildPaperDocx({title:'主控去重测试',images,artifacts:newPlan,onFigureTask:t=>tasks.push(t),chapters:[{id:'4',title:'控制系统硬件设计',content:newText}]});
+  const xml=await (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml').async('string');
+  const text=xml.replace(/<[^>]+>/g,'');
+  assert.equal((xml.match(/<w:drawing>/g)||[]).length,1);
+  assert.equal((text.match(/最小系统电路图/g)||[]).length,1);
+  assert.doesNotMatch(text,/独立按键|插图位置|4-4/);
+  assert.deepEqual(tasks.map(t=>t.number),['4-2','4-3']);
+}
 for (const supplied of [false,true]) {
   const images=supplied?{'2-1':{width:1,height:1,type:'png',data:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==','base64')}}:{};
   const tasks=[];

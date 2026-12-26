@@ -1,4 +1,4 @@
-import {resolveModels} from './hardware-models.js?v=20261221-4';
+import {resolveModels} from './hardware-models.js?v=20261226-1';
 import { deviceNames, availableCrops, pairCircuits } from './circuit-match.js?v=20261222-3';
 // Keep advanced inputs accessible without putting every field on the first screen.
 const byId=id=>document.getElementById(id);

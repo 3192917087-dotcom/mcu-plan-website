@@ -1,4 +1,6 @@
-import { resolvePartNames } from './device-alias.js?v=20261222-3';
+import { controllerModel, splitDeviceList, parseDeviceLine } from './hardware-models.js?v=20261226-1';
+import { isControllerDevice } from './hardware-signals.js?v=20261222-3';
+import { resolvePartNames } from './device-alias.js?v=20261226-1';
 
 const picture = /(?:实物照片|实物图片|实物图|实物照|实物|外观图|器件图|图片|照片|photo(?:graph)?|picture|image)\s*$/i;
 const circuit = /(?:接口电路图?|最小系统电路图?|电路原理图|原理图|电路图|接线图|circuit diagram|schematic)\s*$/i;
@@ -8,6 +10,18 @@ const kind = s => circuit.test(s) ? 'circuit' : picture.test(s) ? 'device-image'
 const promptLine = /^(?:【|\[|（|\()?\s*(?:(?:非正文[·・]?)?(?:插图位置|(?:请)?(?:在?此处|这里|待)?插入|待添加)|insert\s+)\s*[:：]?\s*(.+?)\s*(?:】|\]|）|\))?[。.]?$/i;
 const leadingNumber = /^(?:图|fig(?:ure)?\.?)\s*(\d+\s*[-－—–.]\s*\d+)\s*[:：]?\s*/i;
 const captionLine = /^(?:图|fig(?:ure)?\.?)\s*(\d+\s*[-－—–.]\s*\d+)\s+(.+)$/i;
+
+// Legacy drafts may have a whole comma-separated BOM as the name of a
+// minimum-system diagram. Recover only an unambiguous controller, keeping
+// the real schematic's source record when the original plan has both slots.
+function repairedTitle(title) {
+  const suffix=title.match(/(?:最小系统电路图?|器件图|实物图)$/)?.[0];
+  if(!suffix || !/[，,、;；+＋]/.test(title)) return title;
+  const parts=splitDeviceList(title.slice(0,-suffix.length));
+  if(parts.length<2) return title;
+  const controllers=parts.map(parseDeviceLine).filter(part=>isControllerDevice(part));
+  return controllers.length===1 ? controllerModel(controllers[0].model)+suffix : title;
+}
 
 function readMarker(line) {
   const text = line.trim();
@@ -19,6 +33,7 @@ function readMarker(line) {
   const english = title.match(/^(?:a\s+|an\s+)?(?:photo(?:graph)?|picture|image)\s+of\s+(.+)$/i);
   if (english) title = english[1] + '实物图';
   if (/^.*insert\s/i.test(text) && !kind(title) && /module$/i.test(title)) title += '实物图';
+  title=repairedTitle(title);
   if (!title || title.length > 100 || /[。！？；]/.test(title)) return;
   if (!kind(title) && !number && !text.startsWith('【非正文')) return;
   return { title, number, type:kind(title), standard:text.startsWith('【非正文') };
@@ -37,6 +52,15 @@ export function remapFigureNumbers(text, redirects) {
 // into the first slot and keep all subsequent figure references aligned.
 export function exportFigurePlan(artifacts = [], devices = []) {
   const redirects = new Map(), replacements = new Map(), removed = new Map();
+  const repaired=new Set();
+  artifacts=artifacts.map(a=>{
+    if(!a.figureNumber || !['circuit','device-image'].includes(a.type)) return a;
+    const title=repairedTitle(a.title);
+    if(title===a.title) return a;
+    const clean={...a,title};
+    repaired.add(clean);
+    return clean;
+  });
   const scopes = new Map();
   const boards = new Set(devices.map(d=>d.boardId).filter(Boolean));
   const defaultBoard = boards.size === 1 ? [...boards][0] : '';
@@ -57,7 +81,7 @@ export function exportFigurePlan(artifacts = [], devices = []) {
       const j = first.get(p.key);
       const keep = group[j];
       removed.set(item,keep);
-      if (p.specific && !parts[j].specific) replacements.set(keep,item);
+      if ((p.specific && !parts[j].specific) || (repaired.has(keep) && !repaired.has(item) && p.specific)) replacements.set(keep,item);
     });
   }
   if (!removed.size) return { artifacts, redirects };

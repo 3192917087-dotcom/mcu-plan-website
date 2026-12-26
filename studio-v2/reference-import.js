@@ -1,4 +1,4 @@
-import { parseReferenceOutline } from './outline-policy.js?v=20261222-3';
+import { parseReferenceOutline, preserveReferenceFramework } from './outline-policy.js?v=20261226-1';
 import { normalizeReferenceSource, normalizeReferenceOcr, referenceTextAssessment, referenceOcrScore } from './reference-text.js?v=20261018-3';
 
 export const REFERENCE_IMPORT_VERSION = 3;
@@ -9,6 +9,7 @@ export function referenceEditorText(materials = {}) {
   const current=analysis?.version===REFERENCE_IMPORT_VERSION && analysis.inputText===inputText
     && ['ready','needs-review'].includes(analysis.status);
   if(current && analysis.mode && analysis.draftText===undefined) return inputText;
+  if(current && !analysis.confirmedByUser && analysis.draftText===undefined && analysis.outlineText) return preserveReferenceFramework(analysis.readingSource || inputText,analysis.outlineText);
   return current ? String(analysis.draftText ?? analysis.outlineText ?? inputText) : inputText;
 }
 
@@ -140,6 +141,39 @@ export function validateReferenceFiles(files = []) {
   }
 }
 
+// Word/WPS may display automatic heading numbers that extractRawText omits.
+// Parse Mammoth's local, inert markup only to recover those style levels.
+function styledOutline(html,raw) {
+  if(!html || typeof document==='undefined' || !/<(?:h[123]|ol)\b/i.test(html)) return raw;
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  const root=template.content;
+  const headings=root.querySelectorAll('h1,h2,h3');
+  const lines=[];
+  if(headings.length>=3) {
+    for(const el of root.querySelectorAll('h1,h2,h3,p,li')) {
+      if(el.matches('li') && el.querySelector('p,li')) continue;
+      const title=el.textContent.trim();
+      if(!title) continue;
+      lines.push((/^H[123]$/.test(el.tagName)?'#'.repeat(Number(el.tagName[1]))+' ':'')+title);
+    }
+  } else {
+    const list=[...root.querySelectorAll('ol')].find(el=>el.children.length>=3 && el.children.length<=12 &&
+      /^(?:绪论|引言|前言)/.test(el.firstElementChild.textContent.trim()) && /^(?:总结|结论|结语|结束语)/.test(el.lastElementChild.textContent.trim()));
+    if(!list) return raw;
+    for(const item of list.querySelectorAll('li')) {
+      const level=1+Number(Boolean(item.parentElement.closest('li')))+Number(Boolean(item.parentElement.closest('li')?.parentElement.closest('li')));
+      const title=[...item.childNodes].filter(n=>!['OL','UL'].includes(n.nodeName)).map(n=>n.textContent).join('').trim();
+      if(title) lines.push('#'.repeat(level)+' '+title);
+    }
+  }
+  const candidate=lines.join('\n');
+  const styled=parseReferenceOutline(candidate), plain=parseReferenceOutline(raw);
+  if(!styled.complete || plain.chapters.some(c=>c.title && !styled.chapters.some(h=>h.id===c.id && h.title===c.title))) return raw;
+  if(plain.complete && styled.units.filter(u=>u.number).length<=plain.units.filter(u=>u.number).length) return raw;
+  return candidate;
+}
+
 export async function readReferenceFiles(files, { onProgress=()=>{}, signal, mammoth=globalThis.mammoth, pdfjs=globalThis.pdfjsLib, createWorker } = {}) {
   validateReferenceFiles(files);
   let worker;
@@ -196,10 +230,13 @@ export async function readReferenceFiles(files, { onProgress=()=>{}, signal, mam
         // the image-only portion of a school's reference outline.
         if (mammoth.convertToHtml && mammoth.images?.imgElement) {
           const images=[];
-          await mammoth.convertToHtml({arrayBuffer:buffer},{convertImage:mammoth.images.imgElement(async image=>{
+          const html=await mammoth.convertToHtml({arrayBuffer:buffer},{
+            styleMap:[1,2,3].flatMap(n=>["p[style-name='标题 "+n+"'] => h"+n+":fresh","p[style-name='标题"+n+"'] => h"+n+":fresh"]),
+            convertImage:mammoth.images.imgElement(async image=>{
             if (/^image\/(?:png|jpeg|webp|bmp)$/.test(image.contentType || '')) images.push(`data:${image.contentType};base64,${await image.read('base64')}`);
             return {src:''};
           })});
+          text=styledOutline(html?.value,text);
           if (images.length>12) throw new Error('Word含有过多图片，请另存仅包含目录的文档');
           const firstReport=ocrReports.length;
           for (let i=0;i<images.length;i++) await recognize(images[i],`${file.name}图片${i+1}`,{allowEmpty:Boolean(text.trim())});
@@ -293,7 +330,7 @@ export function referenceInterpretationEvidence(value = '') {
   const text=normalizeReferenceSource(value).text;
   const outline=parseReferenceOutline(text);
   if(!outline.chapters.length) return {outlineSkeleton:outline.rawText || text,writingDirections:[]};
-  const directions=[];let chapterId='',sectionId='';
+  const directions=outline.units.flatMap(unit=>(unit.guidance || []).map(({sectionId,text})=>({id:sectionId,text})));let chapterId='',sectionId='';
   const lines=text.replace(/([^\n])[\t \u3000]{2,}(第\s*[一二两三四五六七八九十\d]+\s*章)/g,'$1\n$2').split('\n');
   for(const source of lines) {
     const line=source.trim();
@@ -346,7 +383,7 @@ export function validateReferenceInterpretation(result, input) {
     const target=parsed.units.find(item=>item.number===unit.number);
     if (!target) throw new Error(`AI解读遗漏参考小节${unit.number}，已保留原资料`);
     for(const pattern of [/选型|器件选择|模块选择|微控制器.*选择/,/PCB|电路板|印制板/i]) {
-      if(pattern.test(unit.text) && !pattern.test(target.text)) throw new Error(`AI解读遗漏${unit.number}的选型或PCB方向，请核对原资料`);
+      if(!/本章(?:小结|总结)|章节小结/.test(unit.title) && pattern.test(unit.text) && !pattern.test(target.text)) throw new Error(`AI解读遗漏${unit.number}的${pattern.test("PCB")?"PCB方向":"选型说明方向"}，请核对原资料`);
     }
     {
       const headings=[unit.title ? `${unit.number} ${unit.title}` : '',...unit.children].filter(Boolean);
@@ -374,7 +411,7 @@ export function validateReferenceInterpretation(result, input) {
     if(/选型/.test(line) && !/选型|选择|比较/.test(target)) throw new Error(`AI解读遗漏${sectionId}的选型说明方向，已保留原资料`);
     if(/PCB|电路板/i.test(line) && /PCB设计|PCB规则|PCB过程|电路板图/i.test(line) && !/PCB|电路板/i.test(target)) throw new Error(`AI解读遗漏${sectionId}的PCB方向，已保留原资料`);
   }
-  return {outlineText:parsed.rawText,warnings:Array.isArray(result.warnings)?result.warnings.filter(item=>typeof item==='string').slice(0,12):[]};
+  return {outlineText:preserveReferenceFramework(input,parsed.rawText),warnings:Array.isArray(result.warnings)?result.warnings.filter(item=>typeof item==='string').slice(0,12):[]};
 }
 
 // Uncertain source text can produce a plausible outline: plausibility is not

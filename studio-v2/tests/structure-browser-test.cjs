@@ -28,6 +28,14 @@ server.stdout.once('data',async()=>{
       ? route.fulfill({contentType:'text/event-stream',body:'data: '+JSON.stringify({choices:[{delta:{content},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n'})
       : route.fulfill({json:{choices:[{message:{content}}]}});
     const instruction=body.messages.map(m=>m.content).join('\n');
+    if(instruction.includes('学校论文参考目录资料解读员')) {
+      const input=body.messages.map(m=>{try{return JSON.parse(m.content)}catch{return {}}}).find(m=>m.referenceMaterial);
+      return reply(JSON.stringify({outlineText:input.referenceMaterial,warnings:[]}));
+    }
+    if(instruction.includes('lockedChapters')) {
+      // A six-chapter response with unrelated titles is never authoritative.
+      return reply(JSON.stringify({chapters:Array.from({length:6},(_,i)=>({id:String(i+1),title:'错误目录',sections:['1.1 错误标题']}))}));
+    }
     if(instruction.includes('目录规划专家')) {
       assert.ok(instruction.includes('referenceUsage') && !instruction.includes('"outlineText"'));
       return reply(JSON.stringify({summary:'固定六章',referenceUsage:[]}));
@@ -60,7 +68,7 @@ server.stdout.once('data',async()=>{
     const p=await stored();
     assert.equal(p.paper.structure.assigned || p.paper.structure.mode,expected);
     assert.equal(p.paper.outline[0].structureId,expected);
-    assert.equal(p.paper.outline.length,6);
+    assert.equal(p.paper.outline.length,expected==='signal'?5:6);
   }
   async function create(title,expected){
     if (requests.length) await page.locator('[data-route="projects"]').first().click();
@@ -116,9 +124,10 @@ server.stdout.once('data',async()=>{
   const p=await stored();
   assert.equal(p.paper.generation.status,'completed',p.paper.generation.lastError);
   assert.equal(p.paper.generation.writingProfile,'deepseek');
-  assert.equal(p.paper.outlinePlanning.source,'local-fallback');
-  assert.deepEqual(p.paper.outline.map(c=>c.kind),['introduction','overall','hardware','software','test','conclusion']);
-  assert.equal(Object.keys(p.paper.chapters).length,6);
+  assert.equal(p.paper.outlinePlanning.source,'supplied-local');
+  assert.deepEqual(p.paper.outline.map(c=>c.kind),['introduction','overall','implementation','test','conclusion']);
+  assert.deepEqual(p.paper.outline[2].roles,['hardware','software']);
+  assert.equal(Object.keys(p.paper.chapters).length,5);
   assert.equal(written.at(-1),'1');
   assert.ok(p.paper.outline.every(c=>p.paper.chapters[1].content.includes(c.title)));
   const download=page.waitForEvent('download');
@@ -128,11 +137,92 @@ server.stdout.once('data',async()=>{
   const xml=await zip.file('word/document.xml').async('string');
   const text=xml.replace(/<[^>]+>/g,'');
   for(const chapter of p.paper.outline)assert.ok(text.includes(chapter.title),chapter.title);
-  assert.doesNotMatch(text,/软硬件设计与实现|系统性能与稳定性测试/);
+  assert.match(text,/软硬件设计与实现/);
+  assert.doesNotMatch(text,/第6章|系统性能与稳定性测试/);
+
+  // Replace an existing draft with a Word outline whose headings have no
+  // literal numbers. Word can provide the numbers as formatting, not text.
+  const {Document,Paragraph,HeadingLevel,Packer}=require('../vendor/docx.umd.js');
+  const titles=['绪论','系统总体方案','机械结构设计','控制系统硬件设计','控制系统软件设计','系统调试与功能验证','结论与展望'];
+  const children=titles.flatMap((text,i)=>{
+    const h1=new Paragraph({text,heading:HeadingLevel.HEADING_1});
+    return i!==2?[h1]:[h1,
+      new Paragraph({text:'外壳与支撑结构',heading:HeadingLevel.HEADING_2}),
+      new Paragraph({text:'通风口布置',heading:HeadingLevel.HEADING_3}),
+      new Paragraph({text:'传感器安装位置',heading:HeadingLevel.HEADING_3}),
+      new Paragraph({text:'装配约束',heading:HeadingLevel.HEADING_2}),
+      new Paragraph('要求说明线缆如何避开安装孔。')];
+  });
+  const buffer=Buffer.from(await (await Packer.toBlob(new Document({sections:[{children}]}))).arrayBuffer());
+  await page.click('#paper-step-nav [data-paper-step="materials"]');
+  await page.setInputFiles('#paper-outline-file',{name:'自拟目录.docx',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',buffer});
+  await page.waitForFunction(()=>!document.querySelector('#btn-analyze-outline-reference').disabled && document.querySelectorAll('#outline-summary li').length===7);
+  assert.match(await page.inputValue('#paper-outline-reference'),/3\.1\.2 传感器安装位置/);
+  assert.match(await page.inputValue('#paper-outline-reference'),/安装孔/);
+  await page.click('#paper-step-nav [data-paper-step="generate"]');
+  assert.equal(await page.locator('#chapter-list .chapter-row').count(),7);
+  assert.match(await page.innerText('#btn-start-generation'),/7 章/);
+  assert.ok(await page.locator('#btn-review-current').isHidden());
+  await page.reload();
+  assert.equal(await page.locator('#chapter-list .chapter-row').count(),7);
+  written.length=0;
+  await page.click('#btn-start-generation');
+  await page.waitForFunction(()=>!document.querySelector('#btn-start-generation').disabled,null,{timeout:90000});
+  const updated=(await stored()).paper;
+  assert.equal(updated.generation.status,'completed',updated.generation.lastError);
+  assert.deepEqual(updated.outline.map(c=>c.title),titles);
+  assert.deepEqual(updated.outline[2].sections,['3.1 外壳与支撑结构','3.1.1 通风口布置','3.1.2 传感器安装位置','3.2 装配约束']);
+  assert.equal(updated.previousDraft.paper.outline.length,5);
+  assert.equal(updated.outlineHistory.at(-1).outline.length,5);
+  assert.deepEqual(written,['2','3','4','5','6','7','1']);
+  assert.ok(titles.every(t=>updated.chapters[1].content.includes(t)));
+  assert.ok(updated.artifacts.some(a=>a.type==='circuit' && a.chapterId==='4'));
+  assert.ok(updated.artifacts.some(a=>a.type==='flowchart' && a.chapterId==='5'));
+  assert.ok(updated.artifacts.some(a=>a.type==='test-table' && a.chapterId==='6'));
+  const download7=page.waitForEvent('download');
+  await page.click('#btn-download-draft');
+  const zip7=await JSZip.loadAsync(await fs.readFile(await (await download7).path()));
+  const xml7=await zip7.file('word/document.xml').async('string');
+  const h1=[...xml7.matchAll(/<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g)].map(m=>m[0])
+    .filter(p=>/<w:pStyle w:val="(?:2|Heading1)"/.test(p)).map(p=>p.replace(/<[^>]+>/g,''))
+    .filter(t=>/^第\s*\d+\s*章/.test(t)).map(t=>t.replace(/^第\s*\d+\s*章\s*/,''));
+  assert.deepEqual(h1,titles);
+  assert.doesNotMatch(xml7,/软硬件设计与实现|全文共分为[56五六]章|错误目录/);
+  // Remove the reference in the same project. Preview and generated Word
+  // must both return to six, with the previous seven-chapter copy intact.
+  await page.click('#paper-step-nav [data-paper-step="materials"]');
+  if(!await page.isVisible('#paper-outline-reference'))await page.click('#edit-outline');
+  await page.fill('#paper-outline-reference','');
+  await page.click('#paper-step-nav [data-paper-step="generate"]');
+  assert.equal(await page.locator('#chapter-list .chapter-row').count(),6);
+  assert.match(await page.innerText('#btn-start-generation'),/默认六章/);
+  await page.reload();
+  assert.equal(await page.locator('#chapter-list .chapter-row').count(),6);
+  written.length=0;
+  await page.click('#btn-start-generation');
+  await page.waitForFunction(()=>!document.querySelector('#btn-start-generation').disabled,null,{timeout:90000});
+  const standard=(await stored()).paper;
+  assert.equal(standard.generation.status,'completed',standard.generation.lastError);
+  assert.equal(standard.outlinePlanning.source,'local-default');
+  assert.deepEqual(standard.outline.map(c=>c.kind),['introduction','overall','hardware','software','test','conclusion']);
+  assert.ok(standard.outline.every(c=>!c.supplied));
+  assert.equal(standard.previousDraft.paper.outline.length,7);
+  assert.equal(standard.outlineHistory.at(-1).outline.length,7);
+  assert.deepEqual(written,['2','3','4','5','6','1']);
+  assert.ok(standard.artifacts.some(a=>a.type==='circuit' && a.chapterId==='3'));
+  assert.ok(standard.artifacts.some(a=>a.type==='flowchart' && a.chapterId==='4'));
+  assert.ok(standard.artifacts.some(a=>a.type==='test-table' && a.chapterId==='5'));
+  const download6=page.waitForEvent('download');
+  await page.click('#btn-download-draft');
+  const zip6=await JSZip.loadAsync(await fs.readFile(await (await download6).path()));
+  const xml6=await zip6.file('word/document.xml').async('string');
+  const text6=xml6.replace(/<[^>]+>/g,'');
+  assert.doesNotMatch(text6,/机械结构设计|第\s*[7七]\s*章|共分为[7七]章|软硬件设计与实现|传感器安装位置/);
+  assert.ok(standard.outline.every(c=>text6.includes(c.title)));
   await page.unrouteAll({behavior:'wait'});
   assert.ok(new Set(requests).size>=3);
   assert.deepEqual(errors,[]);
-  console.log('Verified automatic choices, mobile, pause/reload/resume, six chapters, reference fallback and DOCX.');
+  console.log('Verified automatic choices, mobile, pause/reload/resume, default six chapters, supplied five chapters, invalid AI fallback, seven styled Word chapters, return to default, previous draft and DOCX.');
  }catch(e){console.error(e);process.exitCode=1;}
  finally{await browser?.close();server.kill();}
 });

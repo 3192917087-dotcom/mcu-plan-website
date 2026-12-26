@@ -1,8 +1,8 @@
-import {resolveModels} from './hardware-models.js?v=20261221-4';
+import {resolveModels} from './hardware-models.js?v=20261226-1';
 import {extractProgram, stripProgramComments, maskSecrets} from './program-reader.js?v=20261222-3';
-import { activeChapterRecords } from './outline-policy.js?v=20261222-3';
-import { applyExactPatches } from './ai-runtime.js?v=20261223-30';
-import { devicePlanGroups, factsForWriting, paperMaterialPreflight } from './paper-preflight.js?v=20261223-30';
+import { activeChapterRecords, effectiveReferenceText } from './outline-policy.js?v=20261226-1';
+import { applyExactPatches } from './ai-runtime.js?v=20261226-1';
+import { devicePlanGroups, factsForWriting, paperMaterialPreflight } from './paper-preflight.js?v=20261226-1';
 
 export function inputStamp(value) {
   // A cache revision only; this is not a cryptographic or credential protection function.
@@ -23,7 +23,7 @@ export function briefInput(project) {
     programFiles: (materials.codeFiles || []).map(({name,path})=>({name,path})), programText: extractProgram(materials.codeFiles,materials.codeText,42000),
     testInfo: materials.testInfo || '', tools: materials.toolsText || '',
     background: materials.sourceBackgroundText || '', otherNotes: resolveModels(materials,paper.modelChanges).replace(materials.sourceNotes) || '',
-    referenceOutline: materials.outlineReferenceText || '',
+    referenceOutline: effectiveReferenceText(materials),
   };
 }
 
@@ -88,13 +88,13 @@ export function withKimiContext(messages, project, chapter = null) {
   return [...messages.slice(0, -1), { role: 'system', content: `以下为同一项目已整理的统一资料理解，各章必须共用，不要每章重新猜测硬件或功能：\n${JSON.stringify(context)}` }, messages.at(-1)];
 }
 
-export function buildKimiPatchMessages({ chapter, content, problems, facts, artifacts, references = [], digest = '', writingBrief, softwareTestContext, testInfo }) {
+export function buildKimiPatchMessages({ chapter, context, content, problems, facts, artifacts, references = [], digest = '', writingBrief, softwareTestContext, testInfo }) {
   return [
     { role: 'system', content: `你是单片机论文章节的局部修复编辑。只返回JSON补丁，不输出整章。patches中的find必须是existingChapter中逐字一致且只出现一次的连续原文，replace是修复后的完整对应片段。插入内容时选择附近唯一的一段原文作为find，在replace中保留它并追加内容；禁止使用空find、位置编号、占位符、省略号或互相重叠的find。一次修复相关问题，已正确的段落不要改写。无可安全修复项则返回空patches并说明依据。
 遵守requiredSections的标题与顺序、确认器件/引脚/功能和references，禁止扩展系统范围或编造实测。正文自然分段，每段围绕一个论点，过长则拆段。按章节职责去重而不删掉独有分析。若为功能测试章节，分析图表间的测试操作和观察判据，不能再次描述软件如何运行，不能复述软件章的操作说明。用一组能区分正常和异常响应的操作讲清应看哪个读数、显示或动作，怎么判断。每个修改段写紧凑的几句，满足所列图表间距即可。
 图、表、公式严格采用artifacts中的编号。每幅图和每张表在对应图位、表题之前，用准确编号在一句有技术信息的话里引出。全文“如图x-x所示”和“如表x-x所示”各最多用一次，仅第一幅图和第一张表可用。其余把编号与具体信息连写，例如“图3-2中的两路信号分别接入…”“表5-2列出越过阈值前后的输出状态”。不要每段套用同一开头或在末尾另加一句重复题注。后文确需分析才再提编号，禁止“该图”“该表”“下图”“上表”等模糊指代。每个公式只在公式之前引用一次“如式（x-x）所示”，融入分析句，随后用物理量名称或“该式”。引用融入正文，不独立成段；相邻图表之间有实质正文。器件/电路/功能图的占位独占一行：【非正文·插图位置：图x-x 图名】\n【非正文结束】，然后是独立题注。框架/结构/流程图用简洁Mermaid；流程图flowchart TD且有开始/结束，含起止共5到9个节点，最多2个判断节点。两路独立的采集结果有效性判断允许共10个节点，分别画出保留旧值和更新当前值。若主程序仅作循环调度，可把判断移入具体子流程，主程序从结束回到第一个周期任务。修改流程图优先直接改原节点内的文字或连接，不为一个条件增加新节点。设置状态与进入事件可合在同一入口判断，确认/取消/无操作可作第二个判断的三个出口。循环任务从唯一的结束节点回到周期入口，不能回到初始化；时序图flowchart LR横向；总体方案章节总体框架与软件设计章节软件层次图要区分，硬件设计章节不画重复总体图。引脚表按器件拆分，无信号方向列；所有表不超过5列10行，引脚与测试表最多8行数据。公式仅软件设计章节，给出变量、单位和用途。
 按confirmedFacts和已有程序执行。writingBrief仅补充未冲突的控制细节。遵循artifacts的branchGuide和softwareTestContext，确认功能按已具备写。实测限于testInfo，保留实际异常。无记录时直接写操作、预期响应和判据，不解释资料与实测结论的缺失。默认硬件和既有图表规则保持不变；不为已修复的问题再次制造修改，不更改图表/文献编号。` },
-    { role: 'user', content: JSON.stringify({ chapter, requiredSections: chapter.sections, problems, confirmedFacts: facts, writingBrief, softwareTestContext, testInfo, artifacts, references, completedChapterDigest: digest, existingChapter: content }) },
+    { role: 'user', content: JSON.stringify({ chapter, ...context, requiredSections: chapter.sections, problems, confirmedFacts: facts, writingBrief, softwareTestContext, testInfo, artifacts, references, completedChapterDigest: digest, existingChapter: content }) },
   ];
 }
 

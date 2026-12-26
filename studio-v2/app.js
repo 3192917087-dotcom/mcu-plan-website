@@ -1,12 +1,12 @@
 import { cleanDeliveryText, showDeliveryReport, orderExportReferences } from './paper-delivery.js?v=20261223-10';
 import { mountPaperLayout, resolvePaperLayout } from './paper-layout.js?v=20261223-30';
 import { structureSettings, structureFor, assignStructure } from './paper-structures.js?v=20261217-3';
-import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261222-3';
+import { exportFigurePlan, remapFigureNumbers, placedPhotos } from './image-markers.js?v=20261226-1';
 import { applyPowerPolicy } from './power-policy.js?v=20261222-3';
-import { parseDeviceLine, resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261221-4';
-import { guideWriting, styleWarnings } from './writing-policy.js?v=20261223-30';
-import { mountIntake, showCircuitPreviews } from './intake.js?v=20261222-3';
-import {shouldReadProgram, templateMode, maskSecrets} from './program-reader.js?v=20261222-3';
+import { parseDeviceLine, splitDeviceList, expandDeviceRecords, controllerModel, resolveModels, normalizeHardwareResult } from './hardware-models.js?v=20261226-1';
+import { guideWriting, styleWarnings } from './writing-policy.js?v=20261226-1';
+import { mountIntake, showCircuitPreviews } from './intake.js?v=20261226-1';
+import {shouldReadProgram, maskSecrets} from './program-reader.js?v=20261222-3';
 import {paperImages,readCircuitPage} from './paper-media.js?v=20261222-3';
 import {citationKey,readCnkiPaste,citationOutsideReview} from './reference-reader.js?v=20261222-3';
 import { mountWorkbench, filterProjects } from './workbench.js?v=20261213-2';
@@ -14,16 +14,16 @@ import * as Store from './storage.js?v=20261222-3';
 import { appendMaterialFiles, programFilePath } from './material-files.js?v=20261118-1';
 import { isSignalPeripheral, filterSignalMappings, signalMappedDevices, isControllerDevice } from './hardware-signals.js?v=20261222-3';
 import { schematicPinLookup } from './schematic-evidence.js?v=20261222-3';
-import * as Prompts from './prompts.js?v=20261224-2';
+import * as Prompts from './prompts.js?v=20261226-1';
 import { presentScheme, compactSchemeText, deviceText } from './scheme-presentation.js?v=20261224-2';
-import { OUTLINE_POLICY_VERSION, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261222-3';
-import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261222-3';
-import { devicePlanGroups, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261223-30';
+import { OUTLINE_POLICY_VERSION, referenceTemplateMode as templateMode, parseReferenceOutline, validateOutlineStructure, hasChapterRole, findRoleChapter, selectionChapter, activeChapterRecords, applyPlannedOutline, chapterProgressLabel, insertChapterSupplement, effectiveReferenceText, pcbDesignPolicy, synchronizePaperOrganization, organizationCoverageIssues } from './outline-policy.js?v=20261226-1';
+import { REFERENCE_IMPORT_VERSION, readReferenceFiles, buildReferenceInterpretationMessages, validateReferenceInterpretation, referenceReviewState, confirmReferenceInterpretation, referenceEditorText, updateReferenceEditorText } from './reference-import.js?v=20261226-1';
+import { devicePlanGroups, separateFunctionNotes, matchesDevice, mappedDevice, pinIssues, paperMaterialPreflight } from './paper-preflight.js?v=20261226-1';
 import { buildSchemePolicy, schemeResultIssues, completeSchemeAdc, prepareSchemeParts } from './scheme-policy.js?v=20261224-2';
 import * as SchemeQuality from './scheme-quality.js?v=20261224-2';
-import { requestAi, resolveAiProfile, taskFromLabel, createSchemeRun, isContextLimit } from './ai-runtime.js?v=20261224-2';
-import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261224-2';
-import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261223-30';
+import { requestAi, resolveAiProfile, taskFromLabel, createSchemeRun, isContextLimit } from './ai-runtime.js?v=20261226-1';
+import { schemaForTask, AI_SCHEMAS } from './ai-schemas.js?v=20261226-1';
+import { inputStamp, briefInput, buildKimiBriefMessages, buildConfirmedWritingBrief, validateKimiBrief, withKimiContext, buildKimiPatchMessages, buildKimiAuditMessages, applyKimiPatch } from './kimi-workflow.js?v=20261226-1';
 import { allPins, compatiblePins } from './pin-data.js?v=20261223-30';
 import { REFERENCE_LIBRARY, REFERENCE_LIBRARY_META, referencePublicationReady, fullAuthorNames } from './reference-catalog.js?v=20261223-30';
 import * as Rules from './rules.js?v=20261223-30';
@@ -35,13 +35,13 @@ import {
   mergeFinalQualityIssues,
   synchronizeArtifactPresentation, normalizeOtherChapterReferences,
   validateArtifactLedger,
-} from './paper-quality.js?v=20261223-30';
+} from './paper-quality.js?v=20261226-1';
 
-import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolveParagraphEdits, applyProseReview } from './prose-review.js?v=20261223-30';
+import { repeatedSentences, expansionParagraphs, proseReviewMessages, resolveParagraphEdits, applyProseReview } from './prose-review.js?v=20261226-1';
 
 const PAGE_CONFIG = globalThis.MCU_PAGE_CONFIG || {};
 const APP_TITLE = '雄鸡工作室｜单片机方案与论文';
-const APP_VERSION = '20261224-2';
+const APP_VERSION = '20261226-1';
 const materialImportTasks = new Set();
 const savedProjectSnapshots = new WeakMap();
 let projectTransition = false;
@@ -697,8 +697,8 @@ function normalizeProject(source, options = {}) {
     normalized.paper.materials.devicesText = sanitizeTechnicalText(normalized.paper.materials.devicesText);
     normalized.paper.materials.functionsText = sanitizeTechnicalText(normalized.paper.materials.functionsText);
     normalized.paper.materials.schemeRawText = sanitizeTechnicalText(normalized.paper.materials.schemeRawText);
-    normalized.paper.factSheet.controller = sanitizeTechnicalText(normalized.paper.factSheet.controller);
-    normalized.paper.factSheet.devices = (normalized.paper.factSheet.devices || []).map(item => ({ ...item, model: sanitizeTechnicalText(item.model), role: sanitizeTechnicalText(item.role) }));
+    normalized.paper.factSheet.controller = controllerModel(sanitizeTechnicalText(normalized.paper.factSheet.controller));
+    normalized.paper.factSheet.devices = expandDeviceRecords(normalized.paper.factSheet.devices || []).map(item => ({ ...item, model: sanitizeTechnicalText(item.model), role: sanitizeTechnicalText(item.role) }));
     normalized.paper.factSheet.functions = (normalized.paper.factSheet.functions || []).map(item => ({ ...item, name: sanitizeTechnicalText(item.name), deviceModels: (item.deviceModels || []).map(sanitizeTechnicalText) }));
     normalized.paper.factSheet.mappings = (normalized.paper.factSheet.mappings || []).map(item => ({ ...item, device: sanitizeTechnicalText(item.device), boardId: String(item?.boardId || '') }));
     if (normalized.paper.factSheet.boards.length === 1) {
@@ -1990,10 +1990,10 @@ async function analyzeImportedScheme() {
       reasoning: false, maxTokens: 6500, jsonMode: true, signal: requestController.signal, requestLabel: '方案资料分析',
     });
     const result = await parseAiJson(raw, { signal: requestController.signal, requestLabel: '方案资料分析', maxTokens: 6500 });
-    const devices = (Array.isArray(result.devices) ? result.devices : []).map((item, index) => typeof item === 'string'
+    const devices = expandDeviceRecords(Array.isArray(result.devices) ? result.devices : []).map((item, index) => typeof item === 'string'
       ? deviceFromLine(sanitizeTechnicalText(item), index)
       : { id: `device-import-${index + 1}`, ...normalizeSchemeDevice(item) }).filter(item => item.model);
-    const functions = (Array.isArray(result.functions) ? result.functions : []).map(item => sanitizeTechnicalText(typeof item === 'string' ? item : item.name || item.description || '')).filter(Boolean);
+    const {functions,notes:limits} = separateFunctionNotes((Array.isArray(result.functions) ? result.functions : []).map(item => sanitizeTechnicalText(typeof item === 'string' ? item : item.name || item.description || '')).filter(Boolean));
     if (!result.title && !project.title) throw new Error('方案中没有识别到论文题目');
     if (!devices.length && !functions.length) throw new Error('方案中没有识别到器件或功能，请检查导入内容');
     const materials = project.paper.materials;
@@ -2003,7 +2003,7 @@ async function analyzeImportedScheme() {
     materials.schemeSourceId = '';
     materials.devicesText = devices.map(item => `${item.model}${item.role ? `（${item.role}）` : ''}`).join('\n');
     materials.functionsText = functions.join('\n');
-    const notes = sanitizeTechnicalText(result.sourceNotes || '').trim();
+    const notes = unique([sanitizeTechnicalText(result.sourceNotes || '').trim(),...limits]).join('\n');
     if (notes) materials.sourceNotes = unique([materials.sourceNotes, notes]).join('\n');
     updateProjectNameFromTitle();
     await persistProject({ immediate: true });
@@ -2114,11 +2114,38 @@ function setPaperStep(step, { scroll = false } = {}) {
   }
 }
 
+function suppliedOutlineState(paper) {
+  const text=effectiveReferenceText(paper.materials);
+  const reference=parseReferenceOutline(text);
+  const chapters=Prompts.suppliedChapters(reference);
+  const pending=Boolean(chapters.length && (paper.outlinePlanning?.status!=='ready'
+    || paper.outlinePlanning?.policyVersion!==OUTLINE_POLICY_VERSION
+    || Prompts.suppliedPlanIssues(paper.outline || [],reference).length));
+  // Clearing a previously applied outline must preview the next default
+  // structure without changing the saved edition or reusing its extra chapters.
+  if(!chapters.length && ['stale','planning'].includes(paper.outlinePlanning?.status) && paper.outline?.some(c=>c.supplied)) {
+    const defaults=Prompts.OUTLINE_TEMPLATES[Prompts.DEFAULT_OUTLINE_ID].chapters;
+    return {chapters:defaults.map(({id,title})=>({id,title})),pending:true,defaultPending:true,text,reference};
+  }
+  return {chapters,pending,text,reference};
+}
+
 function showStructureChoice() {
   const paper=project.paper;
   const selected=structureFor(paper,project.title);
-  $('structure-choice').textContent='固定六章 · '+selected.name;
-  $('structure-focus').textContent=selected.focus;
+  const {chapters,text,reference,defaultPending}=suppliedOutlineState(paper);
+  const custom=!defaultPending && chapters.length>0;
+  const label=custom?'按指定目录写作 · '+chapters.length+'章':'默认六章 · '+selected.name;
+  $('structure-choice').textContent=label;
+  $('structure-focus').textContent=custom?'沿用已有标题和每章要求，结合课题补齐缺少的小节。':selected.focus;
+  const summary=$('outline-summary');
+  summary.hidden=!text;
+  summary.classList.toggle('is-partial',!custom);
+  const last=reference.minimumChapterCount;
+  const missing=Array.from({length:Math.min(12,last)},(_,i)=>i+1).filter(n=>!reference.chapters.some(c=>Number(c.id)===n && c.title));
+  const hint=last>12?'当前最多支持 12 章，请核对章号。':missing.length?'缺少第'+missing.join('、')+'章的一级标题。':'要沿用自拟章数，请从第一章连续列出章名，写到总结或注明总章数。';
+  summary.innerHTML=!text?'':custom?'<strong>'+label+'</strong><ol>'+chapters.map(c=>'<li><span>第'+escapeHtml(c.id)+'章</span>'+escapeHtml(c.title)+'</li>').join('')+'</ol>'
+    :'<strong>当前将使用默认六章</strong>'+hint+' 已有片段作为内容参考。';
 }
 
 function renderPaper() {
@@ -2190,6 +2217,7 @@ async function readOutlineReferenceFile(event) {
     $('paper-outline-reference').value = project.paper.materials.outlineReferenceText;
     invalidateOutlinePlan('参考目录已更新');
     await persistProject({ immediate: true });
+    renderOutlineImportStatus();
     await ensureOutlineReferenceParsed(signal);
     toast('目录资料已解读，可直接使用，也可按需修改', 'success');
   } catch (error) {
@@ -2201,6 +2229,7 @@ async function readOutlineReferenceFile(event) {
     requestController=null;requestTask='';
     $('btn-analyze-outline-reference').disabled=false;
     $('btn-cancel-outline-reference').hidden=true;
+    if(project.id===projectId && !$('outline-summary').hidden && !signal.aborted) $('outline-summary').scrollIntoView({block:'center'});
     $('outline-file-summary').textContent=project?.paper.materials.outlineReferenceFilename ? `已读取：${project.paper.materials.outlineReferenceFilename}` : '支持图片、DOCX、PDF、TXT、MD，可多选';
   }
 }
@@ -2215,7 +2244,8 @@ function renderOutlineImportStatus({updateEditor=true} = {}) {
   const current=analysis?.version===REFERENCE_IMPORT_VERSION && analysis.inputText===String(materials.outlineReferenceText || '').trim();
   const ready=current && analysis.status==='ready';
   const review=current && analysis.status==='needs-review';
-  status.textContent=ready && analysis.mode ? analysis.summary : ready ? analysis.confirmedByUser?'已使用此参考目录':'已解读，将用于论文，可按需修改' : review?analysis.draftText!==undefined?'目录已修改，保存后用于论文':'目录已解读，可直接使用，也可先修改' : analysis?.status==='failed' ? `解读未完成：${analysis.error}，原文字已保留` : materials.outlineReferenceText ? '生成时会在六章内匹配参考内容，也可先点击AI解读核对' : '';
+  showStructureChoice();
+  status.textContent=ready && analysis.mode ? analysis.summary : ready ? analysis.confirmedByUser?'已使用此目录':'已解读，生成时将按上方预览写作' : review?analysis.draftText!==undefined?'已按修改后的目录更新预览':'目录已解读，可直接使用，也可先修改' : analysis?.status==='failed' ? `解读未完成：${analysis.error}，已保留原资料` : materials.outlineReferenceText ? '生成时按上方预览写作，可先用 AI 核对目录' : '';
   if(current && analysis.lastError) status.textContent=`重新解读未完成，已保留当前目录：${analysis.lastError}`;
   status.className=`inline-task-status${review || analysis?.status==='failed'?' is-error':''}`;
   if(updateEditor) $('paper-outline-reference').value=referenceEditorText(materials);
@@ -2237,6 +2267,7 @@ async function ensureOutlineReferenceParsed(signal, {force=false} = {}) {
   if(mode) {
     const message=mode==='format'?'模板仅包含排版说明，已根据课题规划目录':'参考目录与嵌入式课题不匹配，已改用项目目录';
     materials.outlineReferenceAnalysis={status:'ready',inputText,version:REFERENCE_IMPORT_VERSION,outlineText:'',summary:message,mode};
+    renderOutlineImportStatus();
     $('outline-import-status').textContent=message;
     toast(message,'info');
     return;
@@ -2264,7 +2295,7 @@ async function ensureOutlineReferenceParsed(signal, {force=false} = {}) {
       if(referenceReviewState({outlineText:'',warnings:[]},interpretationText,{ocrReports}).status==='needs-review') break;
     }
     if(project.id!==projectId || materials.outlineReferenceText.trim()!==inputText || referenceEditorText(materials).trim()!==interpretationText) throw new Error('参考资料在解读期间已改变，请重新解读');
-    materials.outlineReferenceAnalysis={...result,...referenceReviewState(result,interpretationText,{ocrReports,validationError}),inputText,version:REFERENCE_IMPORT_VERSION,analyzedAt:nowIso()};
+    materials.outlineReferenceAnalysis={...result,...referenceReviewState(result,interpretationText,{ocrReports,validationError}),inputText,...(interpretationText!==inputText?{readingSource:interpretationText}:{}),version:REFERENCE_IMPORT_VERSION,analyzedAt:nowIso()};
     await persistProject({immediate:true});
     renderOutlineImportStatus();
     if(materials.outlineReferenceAnalysis.status==='needs-review') throw Object.assign(new Error('参考目录已解读，可点击“直接使用此目录”，无需先修改'),{referenceReview:true});
@@ -2304,7 +2335,7 @@ async function confirmOutlineReference() {
     const result=confirmReferenceInterpretation(text,{warnings});
     materials.outlineReferenceAnalysis={...result,inputText:materials.outlineReferenceText.trim(),version:REFERENCE_IMPORT_VERSION,analyzedAt:nowIso()};
     invalidateOutlinePlan('已确认参考目录');await persistProject({immediate:true});renderOutlineImportStatus();
-    toast('已确认，将在六章内参考相关内容','success');
+    toast('目录已保存，生成时将按预览写作','success');
   } catch(error) {toast(error.message,'error');}
 }
 
@@ -2865,7 +2896,7 @@ async function analyzeHardware(event) {
     let resolution = resolveModels(materials);
     const raw = await callAi(Prompts.buildHardwareMessages({
       title: project.title,
-      userDevices: lines(resolution.devicesText),
+      userDevices: lines(resolution.devicesText).flatMap(splitDeviceList),
       userFunctions: lines(resolution.functionsText),
       userConnections: resolution.replace(materials.connectionsText) || '用户无需填写，请根据器件通信方式和主控可用资源提出待确认的引脚建议',
       sourceCodeOrLogic: Prompts.buildSourceCodeExcerpt(materials.codeFiles, materials.codeText, 30000),
@@ -2887,7 +2918,7 @@ async function analyzeHardware(event) {
     const result = normalizeHardwareResult(response, resolution);
     if (project.factRevision !== analysisRevision) throw new Error('分析期间资料已修改，请按最新资料重新分析');
     if (!Array.isArray(result?.devices) || !result.devices.length || (!lines(materials.functionsText).length && !result.functions?.length)) throw new Error('AI未返回完整的器件或功能资料，请重新分析；原有分析结果已保留');
-    const aiDevices = result.devices.filter(Boolean).map(item=>typeof item==='string'?parseDeviceLine(item):item).map((item, index) => ({
+    const aiDevices = expandDeviceRecords(result.devices.filter(Boolean)).map(item=>typeof item==='string'?parseDeviceLine(item):item).map((item, index) => ({
       id: `device-ai-${index + 1}`,
       model: sanitizeTechnicalText(String(item.model || item.name || '').trim()),
       role: sanitizeTechnicalText(String(item.role || item.purpose || '').trim()),
@@ -2895,7 +2926,7 @@ async function analyzeHardware(event) {
       boardId: String(item.boardId || '').trim(),
       channel: String(item.channel || '').trim(),
     })).filter(item => item.model);
-    const userDevices = lines(resolution.devicesText).map(deviceFromLine).filter(item => item.model);
+    const userDevices = lines(resolution.devicesText).flatMap(splitDeviceList).map(deviceFromLine).filter(item => item.model);
     let devices = [...userDevices,...aiDevices];
     const aiFunctions = (Array.isArray(result.functions) ? result.functions : []).map((item, index) => ({
       id: `function-ai-${index + 1}`,
@@ -2903,7 +2934,7 @@ async function analyzeHardware(event) {
       deviceModels: Array.isArray(item.deviceModels) ? item.deviceModels.map(String) : [],
       boardIds: Array.isArray(item.boardIds) ? item.boardIds.map(String) : [],
     })).filter(item => item.name);
-    const userFunctionLines = lines(resolution.functionsText);
+    const {functions:userFunctionLines,notes:limits}=separateFunctionNotes(lines(resolution.functionsText));
     // 用户填写内容是事实源。只有用户未提供功能时才采用AI建议，避免同义功能被追加成两份。
     const functions = userFunctionLines.length
       ? userFunctionLines.map((name, index) => {
@@ -2914,9 +2945,9 @@ async function analyzeHardware(event) {
         });
         return { id: `function-user-${index + 1}`, name, deviceModels: matched?.deviceModels || [], boardIds: matched?.boardIds || [] };
       })
-      : aiFunctions;
+      : separateFunctionNotes(aiFunctions).functions;
     if (!devices.length || !functions.length) throw new Error('AI未返回有效的器件或功能资料，请重新分析；原有分析结果已保留');
-    const controller = sanitizeTechnicalText(String(result.controller || inferController(project.title, devices)).trim());
+    const controller = controllerModel(sanitizeTechnicalText(String(result.controller || inferController(project.title, devices)).trim()));
     let boards = normalizeBoardProfiles(result.boards, materials, devices, functions, controller);
     devices = devicePlanGroups(devices, controller);
     const aiDevelopmentTools = Array.isArray(result.developmentTools)
@@ -2996,7 +3027,7 @@ async function analyzeHardware(event) {
       functions,
       mappings,
       powerNotes: defaults.powerNotes,
-      fixedFacts: defaults.fixedFacts,
+      fixedFacts: unique([...defaults.fixedFacts,...limits]),
       conflicts: unique([...resolution.uncertain, ...(Array.isArray(result.conflicts) ? result.conflicts : [])]),
       conflictsAcknowledged: false,
       analyzedAt: nowIso(),
@@ -3212,9 +3243,11 @@ function mergeRequiredArtifacts(outline, planned = []) {
 
 // The model can suggest content placement, never replace the six-chapter plan.
 function normalizeOutlinePlanResult(result, chapters, referenceText) {
+  const reference=parseReferenceOutline(referenceText);
+  if(reference.complete) return Prompts.normalizeSuppliedPlan(result,chapters,reference);
   const valid=new Set(chapters.flatMap(c=>c.sections.map(s=>s.split(' ')[0])));
   const suggestions=Array.isArray(result?.referenceUsage)?result.referenceUsage:[];
-  const referenceUsage=parseReferenceOutline(referenceText).units.map(unit=>{
+  const referenceUsage=reference.units.map(unit=>{
     const suggestion=suggestions.find(item=>item?.referenceId===unit.id);
     const sections=Array.isArray(suggestion?.sections) ? unique(suggestion.sections.map(String).filter(n=>valid.has(n))) : [];
     const accepted=sections.length && suggestion.action!=='not-applicable' && typeof suggestion.reason==='string' && suggestion.reason.trim();
@@ -3226,6 +3259,8 @@ function normalizeOutlinePlanResult(result, chapters, referenceText) {
 
 function outlinePlanIssues(plan, referenceText = effectiveReferenceText(project?.paper?.materials)) {
   const context={facts:project?.paper?.factSheet,materials:project?.paper?.materials};
+  const reference=parseReferenceOutline(referenceText);
+  if(reference.complete) return Prompts.suppliedPlanIssues(plan.chapters,reference);
   return unique([...Prompts.fixedOutlineIssues(plan.chapters),...validateOutlineStructure(plan,'',context),
     ...Prompts.deviceSelectionPlacementIssues({outline:plan.chapters,facts:context.facts,targetBodyChars:desiredBodyChars(),referenceText})]);
 }
@@ -3241,7 +3276,7 @@ function generationArtifactPlanIssues(artifacts = [], outline = project.paper.ou
   const functionalFlowcharts = artifacts.filter(item => item.type === 'flowchart' && (item.sourceFactIds || []).length);
   const resultImages = artifacts.filter(item => item.type === 'result-image');
   const testTables = artifacts.filter(item => item.type === 'test-table');
-  if (artifacts.some(item => item.type === 'formula' && !hasChapterRole(outline.find(chapter => chapter.id === item.chapterId), 'software'))) errors.push('公式应放在软件或控制逻辑对应章节');
+  if (artifacts.some(item => item.type === 'formula' && !Prompts.canHostFormula(outline.find(chapter => chapter.id === item.chapterId)))) errors.push('公式应放在对应的计算、建模或程序逻辑章节');
   const plannedDevices = devicePlanGroups(project.paper.factSheet.devices || [], project.paper.factSheet.controller);
   plannedDevices.forEach(device => {
     if (!artifacts.some(item => item.type === 'circuit' && (item.sourceFactIds || []).includes(device.id))) errors.push(`${device.model}缺少电路图计划`);
@@ -3255,7 +3290,7 @@ function generationArtifactPlanIssues(artifacts = [], outline = project.paper.ou
     const device = plannedDevices.find(item => matchesDevice(deviceName, item));
     if (device && !artifacts.some(item => item.type === 'pin-table' && (item.sourceFactIds || []).includes(device.id))) errors.push(`${device.model}缺少就近放置的独立引脚表`);
   });
-  (project.paper.factSheet.functions || []).forEach((func, index) => {
+  (Prompts.factsForWriting(project.paper.factSheet).functions || []).forEach((func, index) => {
     const id = func?.id || `function-${index + 1}`;
     const name = typeof func === 'string' ? func : func.name || func.source || func.description;
     const flowCoverage = functionalFlowcharts.filter(item => (item.sourceFactIds || []).includes(id)).length;
@@ -3328,18 +3363,25 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   generation.phase = 'planning';
   generation.percent = 4;
   generation.activeRequestLabel = '规划论文结构';
-  generation.message = effectiveReferenceText(context.materials) ? '正在将参考内容匹配到固定六章' : `正在根据${targetBodyChars.toLocaleString('zh-CN')}字目标和项目重点规划目录`;
+  const referenceText=effectiveReferenceText(context.materials);
+  const reference=parseReferenceOutline(referenceText);
+  const supplied=Prompts.suppliedChapters(reference);
+  generation.message = supplied.length ? '正在保留指定的'+supplied.length+'章目录，按每章要求补齐小节' : referenceText ? '正在将零散参考内容匹配到默认六章' : `正在根据${targetBodyChars.toLocaleString('zh-CN')}字目标和项目重点规划目录`;
   project.paper.outlinePlanning = { status: 'planning', generatedAt: '', summary: generation.message, lastError: '', source: 'ai', inputRevision: '' };
   project.paper.outlineConfirmedAt = '';
   await saveGenerationCheckpoint();
 
-  const referenceText=effectiveReferenceText(context.materials);
   const chapters=Prompts.buildProjectOutline({title:project.title,...facts,materials:context.materials,targetBodyChars,structureId:style.id});
-  let source='local-default', result=null;
-  if (referenceText) {
+  let source='local-default',result=null;
+  const needsSections=chapters.some(c=>c.supplied && !c.sectionsSupplied);
+  if(referenceText && (!reference.complete || needsSections)) {
     try {
-      const raw=await callAi(paperWritingMessages(Prompts.buildOutlinePlanMessages(context)),
-        {reasoning:true,maxTokens:Math.min(14000,3000+parseReferenceOutline(referenceText).units.length*110),jsonMode:true,signal,task:'outline-mapping',requestLabel:'匹配参考目录内容'});
+      const raw=await callAi(paperWritingMessages(Prompts.buildOutlinePlanMessages(context)),{
+        reasoning:true,jsonMode:true,signal,
+        maxTokens:reference.complete ? Math.min(14000,4000+chapters.length*650) : Math.min(14000,3000+reference.units.length*110),
+        task:reference.complete?'outline-sections':'outline-mapping',
+        requestLabel:reference.complete?'按指定章节补充小节':'匹配参考目录内容',
+      });
       result=parseJsonResponse(raw);
       source='ai-reference';
     } catch(error) {
@@ -3349,8 +3391,14 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   }
   if(signal.aborted) throw signal.reason || new DOMException('已暂停','AbortError');
   const plan=normalizeOutlinePlanResult(result,chapters,referenceText);
-  if(referenceText && !plan.referenceUsage.some(item=>item.sections.length)) source='local-fallback';
-  plan.summary=style.focus+(source==='local-fallback'?' 参考目录未能可靠匹配，已采用课题六章目录。':'');
+  if(reference.complete) {
+    source=!needsSections?'supplied':plan.suggested?'supplied-ai':'supplied-local';
+    plan.summary='按指定的'+chapters.length+'章目录写作，已保留一级标题、已有小节和对应要求。'+
+      (!needsSections?'':plan.suggested?'已结合课题补充缺少的小节。':'已按各章主题在本地补充小节。');
+  } else {
+    if(referenceText && !plan.referenceUsage.some(item=>item.sections.length)) source='local-fallback';
+    plan.summary=style.focus+(source==='local-fallback'?' 参考目录未能可靠匹配，已采用课题六章目录。':'');
+  }
   const issues=outlinePlanIssues(plan);
   if(issues.length) {
     project.paper.outlinePlanning={...existing,status:'failed',lastError:issues.join('；')};
@@ -3360,7 +3408,7 @@ async function planOutlineForPaper(signal, { force = false } = {}) {
   if(changed) generation.completedChapterIds=[];
   project.paper.artifacts = [];
   project.paper.outlineCustomized = false;
-  project.paper.outlinePlanning = { status: 'ready', structureName:style.name, generatedAt: nowIso(), summary: plan.summary || '已按当前项目完成目录规划', referenceUsage: plan.referenceUsage, lastError: '', source, inputRevision: project.factRevision, inputStamp: stamp, policyVersion: OUTLINE_POLICY_VERSION };
+  project.paper.outlinePlanning = { status: 'ready', structureName:reference.complete?'指定目录 · '+chapters.length+'章':style.name, generatedAt: nowIso(), summary: plan.summary || '已按当前项目完成目录规划', referenceUsage: plan.referenceUsage, lastError: '', source, inputRevision: project.factRevision, inputStamp: stamp, policyVersion: OUTLINE_POLICY_VERSION };
   project.paper.outlineConfirmedAt = nowIso();
   generation.message = '论文目录已规划并核对参考采纳情况，正在匹配对应小节的图表和公式';
   await saveGenerationCheckpoint();
@@ -4055,6 +4103,9 @@ function duplicateVisualIssues() {
 
 function normalizeChapterText(value, chapter) {
   let text = sanitizeTechnicalText(value).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^```(?:markdown|text)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  // Word supplies the H1 from the locked outline, never from model prose.
+  // Strip a stray chapter heading, not a sentence introducing the next chapter.
+  if(chapter.supplied) text=text.replace(/^(?:#{1,6}[ \t]*)?第\s*[一二两三四五六七八九十\d]+\s*章(?:[ \t：:、-]+|\s*(?=绪论|系统|硬件|软件|控制|机械|结论|总结))[^。\n，；！？]{1,75}\n+/,'');
   const escapedTitle = chapter.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   text = text.replace(new RegExp(`^#{0,3}\\s*第\\s*${chapter.id}\\s*章[\\s：:、-]*(?:${escapedTitle})?\\s*\\n+`, 'i'), '');
   text = text
@@ -4080,14 +4131,28 @@ function missingRequiredHeadings(chapter, content) {
   const headings=[...text.matchAll(/^[ \t　]*(?:#{1,6}[ \t]*)?(\d+(?:\.\d+){1,3})[ \t　]+[^\n]+$/gm)];
   const planned=(chapter?.sections || []).filter(section=>/^\d+(?:[.．]\d+){1,3}\s+/.test(section));
   const key=s=>s.replace(/．/g,'.').replace(/^#{1,6}/,'').replace(/\s+/g,'');
-  return planned.filter(section=>{
+  const extras=[];
+  let last=-1;
+  if(chapter?.supplied) {
+    const expected=planned.map(key);
+    for(const heading of headings) {
+      const line=heading[0].trim();
+      const at=expected.indexOf(key(line));
+      if(at<0) {
+        if(!/[。；！？]|^\d+\.\d+\s*(?:[VvAa]|m[Aa]|k?Ω|[℃%])(?:\b|[\u3400-\u9fff])/.test(line))
+          extras.push('删除或纠正目录外标题“'+line.slice(0,64)+'”');
+      } else if(at<=last) extras.push('按原顺序保留一次“'+planned[at]+'”');
+      else last=at;
+    }
+  }
+  return extras.concat(planned.filter(section=>{
     const index=headings.findIndex(m=>key(m[0].trim())===key(section));
     if(index<0)return true;
     const current=headings[index], next=headings[index+1];
     if(next?.[1].startsWith(current[1]+'.'))return false;
     const body=text.slice(current.index+current[0].length,next?.index??text.length).trim();
     return !/[\p{L}]/u.test(body) || /^(?:如[图表][\d-]+所示|待补充|待完善)[。.]?$/.test(body);
-  });
+  }));
 }
 
 function artifactAnchorIndex(content, artifact) {
@@ -4293,9 +4358,9 @@ async function ensureChapterStructureAndArtifacts(chapter, content, signal) {
         role: 'system',
         content: `你是本科论文章节质量补强编辑。${budget.instruction}${oversize?'现有正文约'+originalChars+'字，压缩重复背景和逐行复述表格的句子，保留有效信息。':''}请在不删减有效信息、不改变确认事实、不增加新器件/引脚/功能的前提下，修复指定章节的标题、图表说明和跨章重复问题。优先补齐problemsToRepair中列出的每一项图表、公式、表格或Mermaid流程图，不得遗漏。requiredSections中的二级、三级标题必须全部出现且顺序不变，三级标题数量以目录为准，不得擅自压缩。对标记为跨章重复的段落必须按照本章唯一职责重新组织：删除在前文已经完整介绍的参数、原理、接线或程序步骤，只保留一句必要衔接，再补入本章专属分析，禁止仅替换同义词。
 
-每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。${Prompts.visualReferenceStyle}程序流程图使用flowchart TD，必须实际写出 A([开始]) 和唯一的 Z([结束])，持续轮询先完成本轮，再从 Z 回到采集入口，不回到初始化。核对判断分支与正文，读取失败时严格按正文所述路径运行。主干自上而下、通常不超过9个节点和2个判断，两个独立输入的有效性分支可用10个节点，主程序若仅负责循环调度可把分支放在子流程图中，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，一次正常传输的各阶段串联，不画程序判断分支，超时与重试在正文说明，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts及本章职责分配，第三章只写硬件，第四章只写软件。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
+每个缺失或说明不足的图表都要放在对应正文之后。正文每段只表达一个主要观点，通常${budget.paragraph}字；超过380字必须在观点转换处用空行拆分，不删减技术内容，也不把每句话机械拆段。${Prompts.visualReferenceStyle}程序流程图使用flowchart TD，必须实际写出 A([开始]) 和唯一的 Z([结束])，持续轮询先完成本轮，再从 Z 回到采集入口，不回到初始化。核对判断分支与正文，读取失败时严格按正文所述路径运行。主干自上而下、通常不超过9个节点和2个判断，两个独立输入的有效性分支可用10个节点，主程序若仅负责循环调度可把分支放在子流程图中，分支尽快汇合；系统总体功能框架图使用flowchart LR表达硬件组成及信息流，系统软件功能模块图使用flowchart TD表达程序任务及调用层级，不得逐个重复硬件节点或照搬总体方案章节连接关系；通信或严格时序图必须使用flowchart LR按时间从左向右横向展开，一次正常传输的各阶段串联，不画程序判断分支，超时与重试在正文说明，禁止sequenceDiagram和flowchart TD。所有Mermaid图保持简洁，禁止subgraph、style、classDef和HTML。硬件电路小节不得再生成总体组成图，图表仅按chapterArtifacts分配。按contentRouting中的实际章名、分工及referenceContract补写本章，不得根据章号猜测章节主题。器件图、电路图、实物图和功能展示图使用独占一行的“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”以及随后独占一行的“图x-x 图名”题注；Mermaid图使用带相同图号图名的非正文标记并在代码块后保留同号题注；不得写拍摄、绘制、构图或取景说明。每张引脚表只对应一个器件并紧跟该器件电路说明，不得包含“信号方向”列。选型对比表、引脚表和测试表必须直接生成可用的Markdown表格并使用准确的“表x-x 表名”表题；公式必须独占一行、行末写“（x-x）”，并解释变量、单位、参数来源和用途。任意两张图或表之间必须补入不少于80字的实质正文段落，禁止连续图图、图表或表表。只输出补强后的完整本章正文，不输出章标题、解释或质量评价。`,
       },
-      { role: 'user', content: JSON.stringify({ pass: pass + 1, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, chapterResponsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), completedChapterLedger: completedDigest(), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), chapterArtifacts, problemsToRepair: [...missingHeadings.map(item => `缺少目录标题或小节正文：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], existingChapter: bestContent }, null, 2) },
+      { role: 'user', content: JSON.stringify({ pass: pass + 1, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, chapterResponsibility: Prompts.chapterResponsibilities?.(chapter) || '', ...Prompts.chapterContext?.(project,chapter), referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), completedChapterLedger: completedDigest(), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), chapterArtifacts, problemsToRepair: [...missingHeadings.map(item => `缺少目录标题或小节正文：${item}`), ...detailIssues, ...duplicateIssues, ...paragraphIssues], existingChapter: bestContent }, null, 2) },
     ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, `内容补强${pass ? '复核' : ''}`) });
     const revised = restorePhotoSlots(chapter,synchronizeArtifactPresentation(normalizeChapterText(raw, chapter), chapterArtifacts),chapterArtifacts);
     const revisedLedger = validateArtifactLedger({ artifacts: chapterArtifacts, chapters: { [chapter.id]: { id: chapter.id, content: revised } }, outline: project.paper.outline });
@@ -4334,14 +4399,16 @@ function generationPhasePercent(generation) {
   return Number(generation.percent) || 0;
 }
 
-function renderOutlinePreview() {
+function renderOutlinePreview(next=suppliedOutlineState(project.paper)) {
   const panel = $('outline-preview');
-  const outline = project?.paper?.outline || [];
+  const {chapters,pending,defaultPending}=next;
+  const outline = pending?chapters:project.paper.outline || [];
   panel.hidden = !outline.length;
   if (panel.hidden) return;
   const planning = project.paper.outlinePlanning || {};
-  const usage = planning.referenceUsage || [];
-  $('outline-preview-status').textContent = planning.policyVersion === OUTLINE_POLICY_VERSION ? [planning.source==='local-fallback' ? '参考未匹配，已按课题规划' : usage.length ? '六章内参考' : '',planning.structureName || '按本项目规划'].filter(Boolean).join(' · ') : '已有稿件目录';
+  const usage = pending?[]:planning.referenceUsage || [];
+  $('outline-preview-status').textContent = defaultPending?'本次将使用默认六章':pending?'本次将使用指定的 '+chapters.length+' 章':planning.policyVersion === OUTLINE_POLICY_VERSION ?
+    [planning.source==='local-fallback'?'参考未匹配，已按课题规划':planning.source==='supplied-local'?'已本地补齐小节':planning.source==='ai-reference'?'已参考目录片段':'',planning.structureName || '按本项目规划'].filter(Boolean).join(' · ') : '已有稿件目录';
   $('outline-preview-content').innerHTML = outline.map(chapter => `<h4>第${escapeHtml(chapter.id)}章 ${escapeHtml(chapter.title)}</h4>${(chapter.sections || []).map(section => `<p class="${/^\d+\.\d+\.\d+\s/.test(section) ? 'outline-h3' : ''}">${escapeHtml(section)}</p>`).join('')}`).join('');
   const references = parseReferenceOutline(effectiveReferenceText(project.paper.materials)).units;
   $('outline-reference-usage').hidden = !usage.length;
@@ -4443,14 +4510,16 @@ function renderGeneration() {
   const elapsedEnd = generation.status === 'running' ? Date.now() : new Date(generation.completedAt || generation.updatedAt || generation.startedAt).getTime();
   const elapsed = generation.startedAt ? Math.max(0,Math.floor((elapsedEnd - new Date(generation.startedAt).getTime()) / 1000)) : 0;
   $('generation-elapsed').textContent = formatTime(elapsed);
-  const outlineRows = (project.paper.outline || []).map(chapter => {
-    const saved = project.paper.chapters[chapter.id];
+  const next=project.paper.materials && (project.paper.materials.outlineReferenceText || project.paper.outline?.some(c=>c.supplied))
+    ? suppliedOutlineState(project.paper) : {pending:false};
+  const outlineRows = (next?.pending?next.chapters:project.paper.outline || []).map(chapter => {
+    const saved = next?.pending?null:project.paper.chapters[chapter.id];
     const valid = saved?.content && saved.inputRevision === project.factRevision && !['draft', 'stale'].includes(saved.status);
     const active = generation.status === 'running' && generation.currentChapterId === chapter.id;
-    const detail = valid ? `${countBodyChars(saved.content).toLocaleString('zh-CN')}字 · 已保存` : saved?.content ? '资料已更新，等待重写' : active ? '正在生成本章' : `目标约${Number(chapter.targetCharacters || 0).toLocaleString('zh-CN')}字 · ${!active && String(chapter.id)==='1' ? '正文完成后回填' : '等待生成'}`;
+    const detail = next.defaultPending?'根据课题重新规划小节':next.pending?'已指定章名，生成时按本章要求写作':valid ? `${countBodyChars(saved.content).toLocaleString('zh-CN')}字 · 已保存` : saved?.content ? '资料已更新，等待重写' : active ? '正在生成本章' : `目标约${Number(chapter.targetCharacters || 0).toLocaleString('zh-CN')}字 · ${!active && String(chapter.id)==='1' ? '正文完成后回填' : '等待生成'}`;
     return `<div class="chapter-row ${valid ? 'is-complete' : ''} ${active ? 'is-active' : ''}"><span class="chapter-number">${escapeHtml(chapter.id)}</span><div class="chapter-main"><strong>第${escapeHtml(chapter.id)}章 ${escapeHtml(chapter.title)}</strong><small>${escapeHtml(detail)}</small></div><span class="chapter-state">${active ? '处理中' : valid ? '已完成' : '未完成'}</span></div>`;
   }).join('');
-  $('chapter-list').innerHTML = outlineRows || '<div class="chapter-empty"><strong>论文结构将在生成时建立</strong><span>根据课题组织六章内容，硬件和软件分章撰写。</span></div>';
+  $('chapter-list').innerHTML = outlineRows || '<div class="chapter-empty"><strong>论文结构将在生成时建立</strong><span>未提供完整目录，默认按六章组织论文。</span></div>';
   const report=$('delivery-report');
   if(report?.dataset?.projectId && (report.dataset.projectId!==project.id || report.dataset.startedAt!==String(generation.startedAt))){
     showDeliveryReport(report);
@@ -4469,14 +4538,20 @@ function renderGeneration() {
       visualCheck.replaceChildren(summary,list);
     }
   }
-  renderOutlinePreview();
+  renderOutlinePreview(next);
   renderDraftActions();
   const startButton = $('btn-start-generation');
   startButton.disabled = generation.status === 'running';
   startButton.textContent = generation.status === 'running' ? '正在生成' : ['paused', 'failed'].includes(generation.status) ? '继续生成' : generation.status === 'stale' ? '按新资料更新论文' : generation.status === 'completed' ? '重新生成论文' : '开始生成论文';
   const reviewButton=$('btn-review-current');
   if(reviewButton)reviewButton.hidden = generation.status!=='completed' || !canReviewCurrentDraft();
-  if(generation.reviewOnly && ['failed','paused'].includes(generation.status))startButton.textContent='继续复核';
+  if(generation.reviewOnly && ['failed','paused'].includes(generation.status) && canReviewCurrentDraft())startButton.textContent='继续复核';
+  if(next?.pending && generation.status!=='running') {
+    const prior=Object.values(project.paper.chapters || {}).some(c=>c?.content);
+    startButton.textContent=(next.defaultPending?'按默认六章':'按指定的 '+next.chapters.length+' 章')+(prior?'重新生成':'生成论文');
+    $('generation-title').textContent=prior?'目录已更新，原稿已保留':next.defaultPending?'已恢复默认六章':'已读取指定目录';
+    $('generation-message').textContent=next.defaultPending?'当前没有完整的自拟目录，将按课题内容规划默认六章。':'将按下列 '+next.chapters.length+' 章的顺序和要求写作，已有的小节标题也会保留。';
+  }
   $('btn-pause-generation').hidden = generation.status !== 'running';
   renderQuality(quality);
 }
@@ -4549,7 +4624,7 @@ async function prepareWritingBrief(signal) {
 }
 
 async function requestKimiChapterRepair(chapter, content, problems, signal) {
-  let messages = buildKimiPatchMessages({ chapter, content, problems, facts: Prompts.factsForWriting(project.paper.factSheet),
+  let messages = buildKimiPatchMessages({ chapter, context:Prompts.chapterContext?.(project,chapter), content, problems, facts: Prompts.factsForWriting(project.paper.factSheet),
     writingBrief: project.paper.writingBrief?.content, testInfo:project.paper.materials?.testInfo,
     softwareTestContext: Prompts.controlNotesForTest?.(project,chapter),
     artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id),
@@ -4581,7 +4656,7 @@ async function generateOneChapter(chapter, signal) {
   generation.message = `正在生成${chapterProgressLabel(chapter)}，完成后会立即保存`;
   generation.activeRequestLabel = chapterProgressLabel(chapter, '写作');
   await saveGenerationCheckpoint();
-  const reasoning = ['hardware', 'software'].some(role => hasChapterRole(chapter, role));
+  const reasoning = ['mechanical','special'].includes(chapter.kind) || ['hardware', 'software'].some(role => hasChapterRole(chapter, role));
   const maxTokens = reasoning ? 16000 : 12000;
   const savedDraft = project.paper.chapters[chapter.id];
   const reusableDraft = savedDraft?.status === 'draft' && savedDraft.draftComplete && savedDraft.inputRevision === project.factRevision;
@@ -4595,7 +4670,7 @@ async function generateOneChapter(chapter, signal) {
       return;
     }
     project.paper.chapters[chapter.id] = {
-      id: chapter.id, title: chapter.title, kind: chapter.kind, content: normalizeChapterText(text, chapter),
+      id: chapter.id, title: chapter.title, kind: chapter.kind, roles: chapter.roles, content: normalizeChapterText(text, chapter),
       status: 'draft', draftComplete, inputRevision: project.factRevision, updatedAt: nowIso(),
     };
     await saveGenerationCheckpoint();
@@ -4625,6 +4700,7 @@ async function generateOneChapter(chapter, signal) {
     id: chapter.id,
     title: chapter.title,
     kind: chapter.kind,
+    roles: chapter.roles,
     content,
     status: 'complete',
     inputRevision: project.factRevision,
@@ -4655,7 +4731,7 @@ async function expandBodyIfNeeded(signal) {
     await saveGenerationCheckpoint();
     const raw = await callAi([
       { role: 'system', content: '你是单片机本科论文补写编辑。只输出可插入指定章节最后一个实质分析小节末尾、本章小结之前的正文段落，不输出新标题、总结、图表或写作说明。必须补充新的设计依据、参数分析或实现细节，不得重复原文，不得改变确认的器件、引脚和功能。' },
-      { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: target.id, title: target.title, kind: target.kind }, referencePolicy:Prompts.referenceWritingPolicy?.(project,target), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), desiredAdditionalCharacters: Math.min(2600, Math.max(1200, missing)), existingChapter: saved.content }, null, 2) },
+      { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: target.id, title: target.title, kind: target.kind, requiredSections:target.sections }, ...Prompts.chapterContext?.(project,target), referencePolicy:Prompts.referenceWritingPolicy?.(project,target), testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), desiredAdditionalCharacters: Math.min(2600, Math.max(1200, missing)), existingChapter: saved.content }, null, 2) },
     ], { reasoning: false, task: 'chapter', maxTokens: 8000, signal, requestLabel: chapterProgressLabel(target, '补写') });
     const addition = normalizeChapterText(raw, target);
     if (countBodyChars(addition) < 500) break;
@@ -4883,7 +4959,7 @@ function localQualityIssues() {
       else seenParagraphs.set(key, chapter.id);
     });
     if (/^(?:如图|由图|结合图).*?(?:所示|可知)[。.]?$/m.test(text)) issues.push({ id: `figure-line-${chapter.id}`, severity: 'warning', chapterId: chapter.id, message: `第${chapter.id}章存在单独成段的“如图所示”，应融入分析句` });
-    if (/(?:尚未|未能|没有|并未)(?:完全)?(?:实现|完成|验证|测试)|功能未完成|系统未完成/.test(text)) issues.push({ id: `self-disclose-${chapter.id}`, severity: 'warning', repairable: false, chapterId: chapter.id, message: `第${chapter.id}章提及尚未验证的内容，请对照实际完成范围核对并保留真实限制` });
+    if (Prompts.mentionsUnfinishedWork(text)) issues.push({ id: `self-disclose-${chapter.id}`, severity: 'warning', repairable: false, chapterId: chapter.id, message: `第${chapter.id}章提及尚未验证的内容，请对照实际完成范围核对并保留真实限制` });
     internalDuplicateIssues(text).forEach((message, index) => issues.push({ id: `internal-duplicate-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     crossChapterDuplicateIssues(chapter.id, text).forEach((message, index) => issues.push({ id: `near-duplicate-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
     duplicateHeadingIssues(text).forEach((message, index) => issues.push({ id: `duplicate-heading-${chapter.id}-${index}`, severity: 'blocking', chapterId: chapter.id, message }));
@@ -4902,7 +4978,7 @@ function localQualityIssues() {
       issues.push({id:'software-control-'+chapter.id+'-'+index,severity:'blocking',chapterId:chapter.id,message}));
     const missingHeadings = missingRequiredHeadings(outline.find(c=>String(c.id)===String(chapter.id)) || chapter, cleanDeliveryText(text));
     if (missingHeadings.length) issues.push({ id: `headings-missing-${chapter.id}`, severity: 'blocking', chapterId: chapter.id, message: `第${chapter.id}章缺少目录标题或小节正文：${missingHeadings.join('、')}` });
-    if(hasChapterRole(chapter,'introduction')) organizationCoverageIssues(text,outline).forEach((message,index)=>issues.push({id:`organization-missing-${index}`,severity:'blocking',chapterId:chapter.id,message}));
+    organizationCoverageIssues(text,outline,chapter).forEach((message,index)=>issues.push({id:`organization-missing-${index}`,severity:'blocking',chapterId:chapter.id,message}));
     if (/\S[ \t]*【非正文/.test(text) || /【非正文(?:·[^】]*)?】[ \t]*\S/.test(text)) issues.push({ id: `artifact-line-${chapter.id}`, severity: 'warning', chapterId: chapter.id, message: `第${chapter.id}章存在未单独成行的图表提示` });
     tableRowGroups(text).forEach((table, index) => {
       const columns = table[0]?.split('|').filter(Boolean).length || 0;
@@ -5111,12 +5187,16 @@ async function repairChapterBlockingIssues(chapter, problems, signal) {
 
 ${budget.instruction}必须执行：去除重复，保留真实限制、未通过项目和故障记录。无测试记录时不声称实测通过；修复与确认事实矛盾的硬件描述；正文每段只讲一个主要观点，按篇幅合理分段，超过380字必须在观点转换处用空行拆段，禁止删减内容或逐句拆段；任意图/表之间补入不少于${budget.gap}字的实质分析段落；${Prompts.visualReferenceStyle}器件图、电路图、实物图和功能图使用“【非正文·插图位置：图x-x 图名】”、下一行“【非正文结束】”和随后独占一行的同号题注；Mermaid图使用带图号图名的非正文标记，代码块结束后保留同号题注；框架图、结构图和流程图直接使用简洁Mermaid，流程图的开始和结束各一个且为圆角终止节点，持续任务注明本轮结束后回到循环入口，不能回到初始化，主干自上而下、通常不超过9个节点和2个判断，两个独立输入的有效性分支可用10个节点，主程序若仅负责循环调度可把分支放在子流程图中；硬件设计章节不得生成硬件组成图或总体结构图；每张引脚表只对应一个器件并紧跟其电路说明，不得有“信号方向”列；表题严格使用“表x-x 表名”，功能验证表保留输入、操作和判定依据，没有测量记录时只描述预期响应，不得虚构实验结果；公式必须独占一行并在行末写“（x-x）”，随后说明变量、单位和用途；超过5列或10行数据的表格必须按功能或模块拆分成多张表，并保持每张表前后有正文分析。供电、上拉和实际器件参数以项目资料为准。禁止新增标题、器件、引脚、功能或文献。`,
     },
-    { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, responsibility: Prompts.chapterResponsibilities?.(chapter) || '', referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), problems, testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id), references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], existingChapter: before }, null, 2) },
+    { role: 'user', content: JSON.stringify({ title: project.title, chapter: { id: chapter.id, title: chapter.title, kind: chapter.kind, requiredSections: chapter.sections }, responsibility: Prompts.chapterResponsibilities?.(chapter) || '', ...Prompts.chapterContext?.(project,chapter), referencePolicy:Prompts.referenceWritingPolicy?.(project,chapter), problems, testInfo: project.paper.materials?.testInfo || '未提供', confirmedFacts: Prompts.factsForWriting(project.paper.factSheet), softwareTestContext: Prompts.controlNotesForTest?.(project,chapter), artifacts: (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id), references: hasChapterRole(chapter, 'introduction') ? project.paper.referenceRecords : [], existingChapter: before }, null, 2) },
   ], { reasoning: false, task: 'repair', maxTokens: 16000, signal, requestLabel: chapterProgressLabel(chapter, '修复重点问题'), timeoutMs: 150000 });
   const candidate = normalizeChapterText(raw, chapter);
   const normalizedCandidate = synchronizePaperOrganization(synchronizeArtifactPresentation(candidate, (project.paper.artifacts || []).filter(item => item.chapterId === chapter.id)),chapter,project.paper.outline);
   if (countBodyChars(normalizedCandidate) < Math.max(Math.min(700,(chapter.targetCharacters || 1500)*.55), Math.floor(countBodyChars(before) * 0.78))) return false;
   if(lostPlannedItems(chapter.id,before,normalizedCandidate,project.paper.artifacts).length)return false;
+  if(chapter.supplied) {
+    const unresolved=missingRequiredHeadings(chapter,before);
+    if(missingRequiredHeadings(chapter,normalizedCandidate).some(item=>!unresolved.includes(item))) return false;
+  }
   saved.content = normalizedCandidate;
   if (hasChapterRole(chapter, 'introduction')) synchronizeReferenceOrder();
   const afterCount = localQualityIssues().filter(issue => issue.severity === 'blocking' && issue.chapterId === chapter.id).length;
@@ -5232,6 +5312,7 @@ function renderQuality(quality = currentQualityReport()) {
 
 function canReviewCurrentDraft(){
   const paper=project?.paper;
+  if(paper?.materials?.outlineReferenceText && suppliedOutlineState(paper).pending) return false;
   return Boolean(paper?.outline?.length && paper.factSheet?.confirmedAt &&
     paper.outline.every(chapter=>!chapterNeedsGeneration(chapter) && paper.chapters[chapter.id]?.status==='complete'));
 }
@@ -5347,7 +5428,7 @@ async function generatePaper(reviewOnly = false) {
   }
   const generation = project.paper.generation;
   const previousStatus = generation.status;
-  const resumeReview=Boolean(generation.reviewOnly && ['paused','failed'].includes(previousStatus));
+  const resumeReview=Boolean(generation.reviewOnly && ['paused','failed'].includes(previousStatus) && canReviewCurrentDraft());
   reviewOnly = reviewOnly===true || resumeReview;
   if(reviewOnly && !canReviewCurrentDraft())return toast('资料或章节已变化，请按当前资料更新论文','info');
   if(reviewOnly && previousStatus === 'completed')preservePaperDraft();

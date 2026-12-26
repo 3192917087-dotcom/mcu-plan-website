@@ -30,6 +30,71 @@ export function parseDeviceLine(value) {
   return bare;
 }
 
+// A row from Word or the scheme generator can contain several parts. Only
+// split top-level separators. A role can itself contain commas, nested
+// parentheses, pin names or multiple actions. Avoid splitting qualifiers such
+// as “直流风扇，带防护网” and names taken verbatim from the parts catalog.
+const listNames=new Set(SCHEME_PARTS.flatMap(p=>[p.model,p.alternative]).filter(Boolean).map(nameKey));
+const looksLikePart=value=>listNames.has(nameKey(value)) || /^(?:[a-z][\w.-]*\d[\w.-]*|[a-z]{2,}(?:\s|$)|\d+(?:\.\d+)?\s*(?:寸|英寸|V|[x×*]\d+))|(?:传感器|继电器|驱动板|模块|按键|风扇|蜂鸣器|开关|键盘|电机|显示屏|指示灯|电源|核心板|开发板|单片机|主控|控制器|舵机|芯片|电池|水泵|电阻|电容|晶振|套件|底盘|适配器)(?:$|[(（])/i.test(value);
+export function splitDeviceList(value) {
+  const line=String(value || '').trim().replace(/^(?:主要)?(?:器件|元器件|硬件)(?:清单|列表|组成)?\s*[：:]\s*/,'');
+  if(!line) return [];
+  if(!/[，,、;；\n+＋]/.test(line) || listNames.has(nameKey(line))) return [line];
+  const parts=[];
+  let depth=0,start=0;
+  for(let i=0;i<line.length;i++) {
+    const ch=line[i];
+    if(/[（(【\[｛{]/.test(ch)) depth++;
+    if(/[）)】\]｝}]/.test(ch)) depth=Math.max(0,depth-1);
+    if(depth || !/[，,、;；\n+＋]/.test(ch)) continue;
+    if(ch===',' && /\d/.test(line[i-1]) && /^\d{3}(?!\d)/.test(line.slice(i+1))) continue;
+    const item=line.slice(start,i).trim();
+    const rest=line.slice(i+1).trimStart();
+    if(!item || !rest) continue;
+    const next=rest.split(/[，,、;；\n+＋]/,1)[0].trim();
+    if(!next || /^(?:带|含|配有|支持|用于|负责|搭配|采用|可调|共用|共计|每路|共\d)/.test(next)) continue;
+    // A unit, variant or an enumeration inside a kit belongs to its model.
+    // A complete part such as “3.3 V 继电器” still starts a new record.
+    if(/^[，,、]$/.test(ch) && !/[）)]$/.test(item)) {
+      if(/^(?:DC\s*)?\d+(?:\.\d+)?\s*(?:[mμ]?[VA]|伏|毫安|毫米|mm|寸|英寸)\s*(?:版(?:本)?|款|规格)?\s*(?:$|[（(])/i.test(next)) continue;
+      if(/[,，]\s*(?:包含|包括|含|配有|附带)[^()（）]*$/.test(item)) continue;
+    }
+    if(ch==='\n' || (/[）)]$/.test(item) && (/[（(]/.test(next) || looksLikePart(next)))
+        || (looksLikePart(item) && looksLikePart(next)) || (/[;；、]/.test(ch) && /[（(]/.test(next))) {
+      parts.push(item);
+      start=i+1;
+    }
+  }
+  parts.push(line.slice(start).trim().replace(/[，,、;；]+$/,''));
+  return parts.filter(Boolean);
+}
+
+// Also repair already parsed legacy records. parseDeviceLine on a whole list
+// moved the final item's role into the record, so return it to that item only.
+export function expandDeviceRecords(records=[]) {
+  return records.flatMap((item,index)=>{
+    const record=typeof item==='string'?{model:item}:item;
+    const model=record?.model || record?.name || '';
+    const parts=splitDeviceList(model);
+    if(parts.length<2) return [item];
+    return parts.map((text,k)=>{
+      const part=parseDeviceLine(text);
+      const role=part.role || (k===parts.length-1 ? record.role || record.purpose || '' : '');
+      const id=record.id || 'device-row-'+(index+1);
+      const factId=k===0?id:id+'-part-'+(k+1);
+      return {id:factId,model:part.model,role,boardId:record.boardId || '',aliases:[part.model],sourceFactIds:[factId]};
+    });
+  });
+}
+
+export function controllerModel(value) {
+  const text=String(value || '').trim();
+  const parts=splitDeviceList(text);
+  const raw=parts.length>1 ? parts.find(p=>/[（(](?:系统)?主控(?:芯片)?[）)]/.test(p)) ||
+    parts.find(p=>/^(?:STM32|GD32|CH32|STC\d|AT89|ESP32|Arduino|ATmega|RP2040)/i.test(p)) || parts[0] : text;
+  return raw.replace(/\s*[（(](?:系统|整机|核心)?(?:主控|单片机|控制核心|微控制器)(?:芯片|板)?[）)]\s*$/,'').trim();
+}
+
 // Explicit model markings are stronger evidence than the name of a proposed part.
 // These groups describe functions, not pin compatibility. Never infer a new pinout here.
 const groups = [

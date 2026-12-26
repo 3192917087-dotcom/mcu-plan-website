@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {styleWarnings} from '../writing-policy.js';
-import {prepareManuscriptProse as clean,prepareFrontMatter,editingTraces,fitRevision,frontRepairPlan} from '../manuscript.js';
+import {mentionsUnfinishedWork,prepareManuscriptProse as clean,prepareFrontMatter,editingTraces,fitRevision,frontRepairPlan} from '../manuscript.js';
 import {synchronizeArtifactPresentation,normalizeOtherChapterReferences,stripArtifactBlocksForProse,validateArtifactLedger} from '../paper-quality.js';
 import {resolvePaperLayout} from '../paper-layout.js';
 import {fullAuthorNames} from '../reference-catalog.js';
 
+for(const sentence of ['避免在转换尚未完成时读取暂存器。','数据发送没有完成之前不能断开。','初始化尚未完成时关闭输出。']){
+  assert.equal(mentionsUnfinishedWork(sentence),false);
+  assert.equal(clean(sentence),sentence);
+}
+for(const sentence of ['系统尚未完成标定。','实测中转换未能完成。','计时尚未完成时禁止操作。系统未完成全部功能。','样机并未实现断电保存。']){
+  assert.equal(mentionsUnfinishedWork(sentence),true);
+  assert.equal(clean(sentence),sentence);
+}
+assert.equal(clean('方案未给定固定刷新周期，程序周期应大于转换等待与通信处理时间之和。'),'程序周期应大于转换等待与通信处理时间之和。');
+assert.equal(clean('保持初始状态，未记录实测数据的项目按预期响应与判据给出验证过程。'),'保持初始状态。');
+assert.equal(clean('方案未给定固定刷新周期导致显示异常。'),'方案未给定固定刷新周期导致显示异常。');
 assert.equal(clean('继电器端子按通断状态判断，未涉及未记录的测量数值。'),'继电器端子按通断状态判断。');
 assert.equal(clean('以下各表给出操作与响应，未记录实测数据的项目按预期行为判定。'),'以下各表给出操作与响应。');
 for(const [line,want]of [

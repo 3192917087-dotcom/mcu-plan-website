@@ -1,6 +1,6 @@
-import { devicePlanGroups } from './paper-preflight.js?v=20261223-30';
+import { devicePlanGroups } from './paper-preflight.js?v=20261226-1';
 import { isControllerDevice } from './hardware-signals.js?v=20261222-3';
-import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261222-3';
+import { parseReferenceOutline, referenceHasSelection } from './outline-policy.js?v=20261226-1';
 
 // Select representative core components; repeated relay channels share one
 // selection discussion while their actual circuits and mappings stay distinct.

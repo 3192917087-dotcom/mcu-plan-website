@@ -1,5 +1,5 @@
-import { reconcileImageMarkers } from './image-markers.js?v=20261222-3';
-import { hasChapterRole } from './outline-policy.js?v=20261222-3';
+import { reconcileImageMarkers } from './image-markers.js?v=20261226-1';
+import { canHostFormula } from './outline-policy.js?v=20261226-1';
 
 export const FIGURE_ARTIFACT_TYPES = new Set([
   'device-image', 'result-image', 'circuit', 'system-framework', 'software-architecture', 'flowchart', 'timing',
@@ -186,7 +186,7 @@ export function restorePhotoSlots(chapter, body, artifacts = []) {
 }
 
 export function validateArtifactLedger({ artifacts = [], chapters = {}, outline = [] } = {}) {
-  const softwareChapterIds = outline.length ? outline.filter(chapter => hasChapterRole(chapter,'software')).map(chapter => String(chapter.id)) : ['4'];
+  const formulaChapterIds = outline.length ? outline.filter(canHostFormula).map(chapter => String(chapter.id)) : ['4'];
   const expected = new Map();
   const issues = [];
   const orderedNumbers = new Map();
@@ -339,10 +339,10 @@ export function validateArtifactLedger({ artifacts = [], chapters = {}, outline 
       && !/^(?:式中|其中|这里|上述式中|在式中)[，,:：\s]/.test(line)
       && !/[（(]\s*\d+\s*[-－—–.．]\s*\d+\s*[）)]\s*$/.test(line));
     unnumberedFormulaLines.forEach((line, index) => {
-      issues.push(issue(`artifact-formula-unnumbered-${chapterId}-${index}`, chapterId, `第${chapterId}章存在未编号公式“${line.slice(0, 48)}”，公式必须纳入软件或控制逻辑计划并使用固定编号`));
+      issues.push(issue(`artifact-formula-unnumbered-${chapterId}-${index}`, chapterId, `第${chapterId}章存在未编号公式“${line.slice(0, 48)}”，请按本章公式清单编号，未安排公式的推导改用文字说明`));
     });
-    if (!softwareChapterIds.includes(chapterId) && (equations.get(chapterId) || []).length) {
-      issues.push(issue(`artifact-formula-wrong-chapter-${chapterId}`, chapterId, `第${chapterId}章出现编号公式，公式应放在目录安排的软件或控制逻辑内容处`));
+    if (!formulaChapterIds.includes(chapterId) && (equations.get(chapterId) || []).length) {
+      issues.push(issue(`artifact-formula-wrong-chapter-${chapterId}`, chapterId, `第${chapterId}章出现编号公式，公式应放在目录指定的计算、建模或程序逻辑小节`));
     }
 
     (visualBlocks.get(chapterId) || []).forEach((record, index) => {
